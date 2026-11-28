@@ -9,12 +9,8 @@ import android.speech.SpeechRecognizer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -58,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -169,6 +166,7 @@ fun ChatScreen(
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
+    val floatingButtonBottom = (configuration.screenHeightDp.dp * 0.25f).coerceIn(36.dp, 52.dp)
     var followLatest by remember(conversation.id) { mutableStateOf(true) }
     // Mirrors WearQQ Next: the jump button turns into an unread counter while scrolled up.
     var pendingBelow by remember(conversation.id) { mutableIntStateOf(0) }
@@ -346,22 +344,25 @@ fun ChatScreen(
                 item(key = "chat-bottom") { Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom")) }
             }
         }
-        // Jump control in the Wear M3 idiom (bottom-end floating button) with the
-        // WearQQ Next fade/scale transition; the unread count replaces the chevron
-        // while new messages arrive below the viewport.
-        AnimatedVisibility(
-            visible = !followLatest && !state.isScrollInProgress,
-            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.5f, animationSpec = tween(140)),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.72f, animationSpec = tween(120)),
-            modifier = Modifier.align(Alignment.BottomEnd)
-        ) {
+        // Jump control with the WearQQ Next fade/scale transition. The button is
+        // anchored bottom-end with the scaffold's floating-button inset so it stays
+        // inside the round display's safe area.
+        val jumpVisible = !followLatest && !state.isScrollInProgress
+        val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
+        val jumpScale by animateFloatAsState(if (jumpVisible) 1f else 0.72f, tween(140), label = "jump-scale")
+        if (jumpAlpha > 0.02f) {
             Box(
-                modifier = Modifier
+                modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(
                         end = if (configuration.isScreenRound) 16.dp else 4.dp,
-                        bottom = 12.dp
+                        bottom = floatingButtonBottom
                     )
                     .requiredSize(25.dp)
+                    .graphicsLayer {
+                        alpha = jumpAlpha
+                        scaleX = jumpScale
+                        scaleY = jumpScale
+                    }
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable {
