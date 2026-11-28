@@ -19,10 +19,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -173,7 +169,6 @@ fun ChatScreen(
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val floatingButtonBottom = (configuration.screenHeightDp.dp * 0.25f).coerceIn(36.dp, 52.dp)
     var followLatest by remember(conversation.id) { mutableStateOf(true) }
     // Mirrors WearQQ Next: the jump button turns into an unread counter while scrolled up.
     var pendingBelow by remember(conversation.id) { mutableIntStateOf(0) }
@@ -236,9 +231,7 @@ fun ChatScreen(
     val scrollConnection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // Any manual scroll means the user left the newest message, no matter
-                // which direction the drag maps to on this device.
-                if (source == NestedScrollSource.UserInput) followLatest = false
+                if (source == NestedScrollSource.UserInput && available.y > 0) followLatest = false
                 return Offset.Zero
             }
         }
@@ -260,25 +253,45 @@ fun ChatScreen(
             modifier = Modifier.fillMaxSize(),
             scrollState = state,
             timeText = { TimeText() },
-            edgeButton = {}
+            edgeButton = {
+                val size = EdgeButtonSize.ExtraSmall
+                EdgeButton(
+                    onClick = if (generating) onStop else ({ showInput = true }),
+                    modifier = Modifier.fillMaxWidth(),
+                    buttonSize = size,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (generating) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        contentColor = if (generating) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        }
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
+                        contentDescription = tr(if (generating) "停止" else "输入"),
+                        modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
+                    )
+                }
+            }
         ) { contentPadding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
                     .testTag("chat-list")
                     .nestedScroll(scrollConnection)
                     .onPreRotaryScrollEvent {
-                        followLatest = false
+                        if (it.verticalScrollPixels < 0) followLatest = false
                         false
                     }
                     .requestFocusOnHierarchyActive()
                     .rotaryScrollable(rotaryBehavior, focusRequester),
                 state = state,
-                contentPadding = PaddingValues(
-                    start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
-                    top = contentPadding.calculateTopPadding(),
-                    end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
-                    bottom = contentPadding.calculateBottomPadding() + 62.dp
-                )
+                contentPadding = contentPadding
             ) {
                 item(key = "chat-title") {
                     ListHeader(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -333,47 +346,22 @@ fun ChatScreen(
                 item(key = "chat-bottom") { Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom")) }
             }
         }
-        // The scaffold edge slot is not rendered on every Wear build, so the input
-        // affordance is placed explicitly at the bottom centre. It only belongs on
-        // screen while the list rests at the newest message; scrolling up hands the
-        // slot over to the jump control. A running generation keeps it visible so
-        // the stop action never disappears.
-        val inputVisible = generating || (followLatest && !state.isScrollInProgress)
-        if (inputVisible) {
-            EdgeButton(
-                onClick = if (generating) onStop else ({ showInput = true }),
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp)
-                    .fillMaxWidth(0.86f)
-                    .testTag("chat-input-edge"),
-                buttonSize = EdgeButtonSize.ExtraSmall,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (generating) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    contentColor = if (generating) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimary
-                    }
-                )
-            ) {
-                Icon(
-                    imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
-                    contentDescription = tr(if (generating) "停止" else "输入"),
-                    modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(EdgeButtonSize.ExtraSmall))
-                )
-            }
-        }
-        // Compact jump control; a plain conditional avoids AnimatedVisibility leaving
-        // the layer at zero alpha on Wear builds that disable system animations.
-        if (!followLatest && !state.isScrollInProgress) {
+        // Jump control in the Wear M3 idiom (bottom-end floating button) with the
+        // WearQQ Next fade/scale transition; the unread count replaces the chevron
+        // while new messages arrive below the viewport.
+        AnimatedVisibility(
+            visible = !followLatest && !state.isScrollInProgress,
+            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.5f, animationSpec = tween(140)),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.72f, animationSpec = tween(120)),
+            modifier = Modifier.align(Alignment.BottomEnd)
+        ) {
             Box(
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = if (inputVisible) 58.dp else 34.dp)
-                    .requiredSize(21.dp)
+                modifier = Modifier
+                    .padding(
+                        end = if (configuration.isScreenRound) 16.dp else 4.dp,
+                        bottom = 12.dp
+                    )
+                    .requiredSize(25.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable {
