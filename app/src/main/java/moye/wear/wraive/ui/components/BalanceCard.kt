@@ -1,6 +1,7 @@
 package moye.wear.wraive.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +26,8 @@ import moye.wear.wraive.ui.tr
 fun BalanceCard(
     providerName: String,
     state: BalanceState,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onClick: (() -> Unit)? = null
 ) {
     val value = when (state) {
         BalanceState.Idle -> "—"
@@ -44,6 +46,7 @@ fun BalanceCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -62,7 +65,7 @@ fun BalanceCard(
             )
             if (state is BalanceState.Amount) {
                 Text(
-                    text = tr("点击右侧按钮刷新"),
+                    text = tr(if (onClick != null) "点击切换供应商" else "点击右侧按钮刷新"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1

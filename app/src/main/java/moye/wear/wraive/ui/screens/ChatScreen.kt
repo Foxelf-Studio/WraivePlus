@@ -19,6 +19,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -232,7 +236,9 @@ fun ChatScreen(
     val scrollConnection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0) followLatest = false
+                // Any manual scroll means the user left the newest message, no matter
+                // which direction the drag maps to on this device.
+                if (source == NestedScrollSource.UserInput) followLatest = false
                 return Offset.Zero
             }
         }
@@ -254,45 +260,25 @@ fun ChatScreen(
             modifier = Modifier.fillMaxSize(),
             scrollState = state,
             timeText = { TimeText() },
-            edgeButton = {
-                val size = EdgeButtonSize.ExtraSmall
-                EdgeButton(
-                    onClick = if (generating) onStop else ({ showInput = true }),
-                    modifier = Modifier.fillMaxWidth(),
-                    buttonSize = size,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (generating) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        contentColor = if (generating) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimary
-                        }
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
-                        contentDescription = tr(if (generating) "停止" else "输入"),
-                        modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
-                    )
-                }
-            }
+            edgeButton = {}
         ) { contentPadding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
                     .testTag("chat-list")
                     .nestedScroll(scrollConnection)
                     .onPreRotaryScrollEvent {
-                        if (it.verticalScrollPixels < 0) followLatest = false
+                        followLatest = false
                         false
                     }
                     .requestFocusOnHierarchyActive()
                     .rotaryScrollable(rotaryBehavior, focusRequester),
                 state = state,
-                contentPadding = contentPadding
+                contentPadding = PaddingValues(
+                    start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
+                    top = contentPadding.calculateTopPadding(),
+                    end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+                    bottom = contentPadding.calculateBottomPadding() + 62.dp
+                )
             ) {
                 item(key = "chat-title") {
                     ListHeader(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -347,23 +333,40 @@ fun ChatScreen(
                 item(key = "chat-bottom") { Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom")) }
             }
         }
-        // Floating jump control copied from WearQQ Next: 52dp circle, 16dp arrow,
-        // unread count instead of the arrow, fade + scale in/out.
-        AnimatedVisibility(
-            visible = !followLatest && !state.isScrollInProgress,
-            enter = fadeIn(tween(140)) +
-                scaleIn(initialScale = 0.5f, animationSpec = tween(140)),
-            exit = fadeOut(tween(120)) +
-                scaleOut(targetScale = 0.72f, animationSpec = tween(120)),
-            modifier = Modifier.align(Alignment.BottomEnd)
-                .padding(
-                    end = if (configuration.isScreenRound) 16.dp else 4.dp,
-                    bottom = floatingButtonBottom + 4.dp
-                )
+        // The scaffold edge slot is not rendered on every Wear build, so the input
+        // affordance is placed explicitly at the bottom centre.
+        EdgeButton(
+            onClick = if (generating) onStop else ({ showInput = true }),
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(bottom = 6.dp)
+                .fillMaxWidth(0.86f),
+            buttonSize = EdgeButtonSize.ExtraSmall,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (generating) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                contentColor = if (generating) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                }
+            )
         ) {
+            Icon(
+                imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
+                contentDescription = tr(if (generating) "停止" else "输入"),
+                modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(EdgeButtonSize.ExtraSmall))
+            )
+        }
+        // Compact jump control; a plain conditional avoids AnimatedVisibility leaving
+        // the layer at zero alpha on Wear builds that disable system animations.
+        if (!followLatest && !state.isScrollInProgress) {
             Box(
-                modifier = Modifier
-                    .requiredSize(52.dp)
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 58.dp)
+                    .requiredSize(21.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable {
@@ -379,7 +382,7 @@ fun ChatScreen(
                 if (pendingBelow > 0) {
                     Text(
                         text = if (pendingBelow > 99) "99+" else pendingBelow.toString(),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 } else {
@@ -387,7 +390,7 @@ fun ChatScreen(
                         Icons.Default.KeyboardArrowDown,
                         contentDescription = tr("回到最新消息"),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(9.dp)
                     )
                 }
             }

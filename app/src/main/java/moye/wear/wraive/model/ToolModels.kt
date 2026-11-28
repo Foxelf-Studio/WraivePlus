@@ -88,10 +88,16 @@ data class AppPreferences(
     val customFontPath: String = "",
     /** Disables the nav host's right-swipe gesture; system back still navigates. */
     val blockSwipeBack: Boolean = false,
-    /** "system", "light" or "dark". */
-    val themeMode: String = "system",
+    /** "system", "light" or "dark". Dark is the out-of-box default. */
+    val themeMode: String = "dark",
     /** UI scale applied through LocalDensity; 1f is the design size. */
     val displayScale: Float = 1f,
     /** Focus the composer and show the keyboard as soon as the input sheet opens. */
-    val autoFocusInput: Boolean = true
+    val autoFocusInput: Boolean = true,
+    /** Empty means "follow the assistant"; otherwise pins the balance card to a provider. */
+    val balanceProviderId: String = "",
+    /** Epoch millis of the last successful or attempted update check. */
+    val lastUpdateCheckAt: Long = 0L,
+    /** Release tag the user asked to skip. */
+    val ignoredUpdateVersion: String = ""
 )
