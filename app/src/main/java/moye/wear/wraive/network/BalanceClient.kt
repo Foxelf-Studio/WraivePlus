@@ -129,6 +129,7 @@ object BalanceClient {
             "USD" -> "$"
             else -> "$currency "
         }
-        return symbol + String.format(java.util.Locale.US, "%.2f", value)
+        val digits = String.format(java.util.Locale.US, "%.2f", kotlin.math.abs(value))
+        return if (value < 0) "-$symbol$digits" else symbol + digits
     }
 }
