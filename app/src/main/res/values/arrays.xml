@@ -1,12 +1,13 @@
 <resources>
     <string-array name="changelog_entries">
         <item>历史对话按日期折叠：今天之前默认收起，点击展开 5 条，继续下滑每次再展开 5 条；</item>
-        <item>首页新增供应商余额卡片，支持 DeepSeek、OpenRouter、SiliconFlow、StepFun、Novita 与小米 MiMo，右侧按钮手动刷新；</item>
-        <item>新增深浅色主题切换，位于“设置~外观与行为”第二项，可选跟随系统、浅色、深色；</item>
+        <item>菜单新增供应商余额卡片，支持 DeepSeek、OpenRouter、SiliconFlow、StepFun、Novita 与小米 MiMo，右侧按钮刷新，点击卡片切换供应商；</item>
+        <item>新增深浅色主题切换，默认深色；位于“设置~外观与行为”第二项，可选跟随系统、浅色、深色；</item>
         <item>新增显示大小调节（0.8x–1.3x），默认 1.0x；</item>
         <item>对话行为新增“输入页不自动弹出输入法”开关；</item>
         <item>图片预览支持双击放大、双指缩放与拖动；</item>
         <item>Wear OS 改用系统文件/图片选择器，修复手表无法授予存储权限、设置里找不到权限入口的问题；</item>
-        <item>对话页“回到底部”按钮改为 WearQQ Next 同款：52dp 圆形、未读数提示、淡入缩放动画；</item>
+        <item>对话页“回到底部”按钮改为 WearQQ Next 同款，缩小至 21dp 并放在屏幕底部居中，带未读数提示；</item>
+            <item>启动时自动检查 GitHub 更新，可在弹窗中前往下载或忽略该版本。</item>
     </string-array>
 </resources>

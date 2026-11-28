@@ -30,7 +30,11 @@ import moye.wear.wraive.AppGraph
 import moye.wear.wraive.audio.SpeechController
 import moye.wear.wraive.compat.DeviceCompatibility
 import moye.wear.wraive.model.ChatMessage
+import moye.wear.wraive.BuildConfig
 import moye.wear.wraive.network.BalanceClient
+import moye.wear.wraive.network.UpdateChecker
+import moye.wear.wraive.network.UpdateInfo
+import moye.wear.wraive.ui.components.UpdateAvailableDialog
 import moye.wear.wraive.network.BalanceState
 import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.AssistantProfile
@@ -108,13 +112,20 @@ fun AppNavigation(graph: AppGraph) {
         val latest = conversations.filterNot { it.archived }.maxByOrNull { it.updatedAt }
         assistants.firstOrNull { it.id == latest?.assistantId } ?: assistants.firstOrNull()
     }
-    val balanceProvider = remember(balanceAssistant, models, providers) {
-        val ref = balanceAssistant?.model
-        val model = ref?.let { value ->
-            models.firstOrNull { it.id == value.modelId && it.providerId == value.providerId }
-                ?: models.firstOrNull { it.id == value.modelId }
+    val balanceProvider = remember(balanceAssistant, models, providers, preferences.balanceProviderId) {
+        val pinned = providers.firstOrNull {
+            it.enabled && it.id == preferences.balanceProviderId
         }
-        model?.let { value -> providers.firstOrNull { it.id == value.providerId } }
+        if (pinned != null) {
+            pinned
+        } else {
+            val ref = balanceAssistant?.model
+            val model = ref?.let { value ->
+                models.firstOrNull { it.id == value.modelId && it.providerId == value.providerId }
+                    ?: models.firstOrNull { it.id == value.modelId }
+            }
+            model?.let { value -> providers.firstOrNull { it.id == value.providerId } }
+        }
     }
     var balanceState by remember { mutableStateOf<BalanceState>(BalanceState.Idle) }
     LaunchedEffect(balanceProvider?.id) {
@@ -133,6 +144,40 @@ fun AppNavigation(graph: AppGraph) {
                 balanceState = BalanceClient.query(provider)
             }
         }
+    }
+    var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    LaunchedEffect(Unit) {
+        val prefs = graph.preferences.preferences.value
+        val now = System.currentTimeMillis()
+        if (now - prefs.lastUpdateCheckAt < 6 * 60 * 60 * 1000L) return@LaunchedEffect
+        val info = UpdateChecker.fetch(graph.httpClient)
+        if (info == null) return@LaunchedEffect
+        graph.preferences.update { it.copy(lastUpdateCheckAt = now) }
+        if (
+            UpdateChecker.isNewer(info.version, BuildConfig.VERSION_NAME) &&
+            info.version != prefs.ignoredUpdateVersion
+        ) {
+            pendingUpdate = info
+        }
+    }
+    pendingUpdate?.let { info ->
+        UpdateAvailableDialog(
+            info = info,
+            onDownload = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(info.url))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                pendingUpdate = null
+            },
+            onIgnore = {
+                graph.preferences.update { it.copy(ignoredUpdateVersion = info.version) }
+                pendingUpdate = null
+            },
+            onDismiss = { pendingUpdate = null }
+        )
     }
     val temporaryConversations = remember { mutableStateMapOf<String, Conversation>() }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
@@ -232,7 +277,12 @@ fun AppNavigation(graph: AppGraph) {
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     balanceProviderName = balanceProvider?.name,
                     balanceState = balanceState,
-                    onRefreshBalance = refreshBalance
+                    onRefreshBalance = refreshBalance,
+                    providers = providers.filter { it.enabled },
+                    selectedBalanceProviderId = balanceProvider?.id.orEmpty(),
+                    onSelectBalanceProvider = { id ->
+                        graph.preferences.update { it.copy(balanceProviderId = id) }
+                    }
                 )
             }
             composable(Routes.ARCHIVE) {

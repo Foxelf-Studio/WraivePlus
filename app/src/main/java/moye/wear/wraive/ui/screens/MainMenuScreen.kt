@@ -10,6 +10,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.wear.compose.material3.Dialog
+import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearListScreen
 
@@ -22,12 +28,21 @@ fun MainMenuScreen(
     onOpenSettings: () -> Unit,
     balanceProviderName: String? = null,
     balanceState: BalanceState = BalanceState.Idle,
-    onRefreshBalance: (() -> Unit)? = null
+    onRefreshBalance: (() -> Unit)? = null,
+    providers: List<ProviderConfig> = emptyList(),
+    selectedBalanceProviderId: String = "",
+    onSelectBalanceProvider: (String) -> Unit = {}
 ) {
+    var choosingProvider by remember { mutableStateOf(false) }
     WearListScreen("菜单") {
         if (balanceProviderName != null && onRefreshBalance != null) {
             item(key = "balance") {
-                BalanceCard(balanceProviderName, balanceState, onRefreshBalance)
+                BalanceCard(
+                    providerName = balanceProviderName,
+                    state = balanceState,
+                    onRefresh = onRefreshBalance,
+                    onClick = if (providers.isEmpty()) null else ({ choosingProvider = true })
+                )
             }
         }
         item(key = "new-conversation") {
@@ -47,6 +62,25 @@ fun MainMenuScreen(
         }
         item(key = "settings") {
             WearActionButton("设置", onOpenSettings, icon = Icons.Default.Settings)
+        }
+    }
+    if (choosingProvider) {
+        Dialog(visible = true, onDismissRequest = { choosingProvider = false }) {
+            WearListScreen("选择供应商") {
+                providers.forEach { provider ->
+                    item(key = provider.id) {
+                        WearActionButton(
+                            label = provider.name,
+                            secondary = if (provider.id == selectedBalanceProviderId) "当前" else null,
+                            primary = provider.id == selectedBalanceProviderId,
+                            onClick = {
+                                onSelectBalanceProvider(provider.id)
+                                choosingProvider = false
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }
