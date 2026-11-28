@@ -334,38 +334,45 @@ fun ChatScreen(
             }
         }
         // The scaffold edge slot is not rendered on every Wear build, so the input
-        // affordance is placed explicitly at the bottom centre.
-        EdgeButton(
-            onClick = if (generating) onStop else ({ showInput = true }),
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp)
-                .fillMaxWidth(0.86f),
-            buttonSize = EdgeButtonSize.ExtraSmall,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (generating) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                contentColor = if (generating) {
-                    MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                    MaterialTheme.colorScheme.onPrimary
-                }
-            )
-        ) {
-            Icon(
-                imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
-                contentDescription = tr(if (generating) "停止" else "输入"),
-                modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(EdgeButtonSize.ExtraSmall))
-            )
+        // affordance is placed explicitly at the bottom centre. It only belongs on
+        // screen while the list rests at the newest message; scrolling up hands the
+        // slot over to the jump control. A running generation keeps it visible so
+        // the stop action never disappears.
+        val inputVisible = generating || (followLatest && !state.isScrollInProgress)
+        if (inputVisible) {
+            EdgeButton(
+                onClick = if (generating) onStop else ({ showInput = true }),
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .fillMaxWidth(0.86f)
+                    .testTag("chat-input-edge"),
+                buttonSize = EdgeButtonSize.ExtraSmall,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (generating) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    contentColor = if (generating) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    }
+                )
+            ) {
+                Icon(
+                    imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
+                    contentDescription = tr(if (generating) "停止" else "输入"),
+                    modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(EdgeButtonSize.ExtraSmall))
+                )
+            }
         }
         // Compact jump control; a plain conditional avoids AnimatedVisibility leaving
         // the layer at zero alpha on Wear builds that disable system animations.
         if (!followLatest && !state.isScrollInProgress) {
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = 58.dp)
+                    .padding(bottom = if (inputVisible) 58.dp else 34.dp)
                     .requiredSize(21.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
