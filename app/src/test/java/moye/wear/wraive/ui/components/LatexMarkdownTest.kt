@@ -15,6 +15,60 @@ class LatexMarkdownTest {
     }
 
     @Test
+    fun flattensFormulasContainingChineseToBodyText() {
+        assertEquals(
+            "乳酸 + NaHCO₃ → 乳酸钠 + H₂CO₃",
+            normalizeLatexDelimiters("\\(乳酸 + NaHCO_3 \\rightarrow 乳酸钠 + H_2CO_3\\)")
+        )
+        assertEquals(
+            "\n\u00A0\n乳酸 + NaHCO₃ → 乳酸钠 + H₂CO₃\n\u00A0\n",
+            normalizeLatexDelimiters("\\[乳酸 + NaHCO_3 \\rightarrow 乳酸钠 + H_2CO_3\\]")
+        )
+        assertEquals(
+            "碳酸 分解",
+            normalizeLatexDelimiters("\\(\\text{碳酸} \\mathrm{分解}\\)")
+        )
+    }
+
+    @Test
+    fun convertsBareLatexTheModelLeftOutsideDelimiters() {
+        assertEquals(
+            "乳酸能把质子交给 HCO₃⁻；",
+            normalizeLatexDelimiters("乳酸能把质子交给 \\mathrm{HCO_3^-}；")
+        )
+        assertEquals(
+            "H⁺ 和 10⁻⁴ 以及 CO₂↑ + H₂O",
+            normalizeLatexDelimiters("H^+ 和 10^-4 以及 \\mathrm{CO_2\\uparrow + H_2O}")
+        )
+        assertEquals(
+            "Kₐ = 4.7×10⁻¹¹ 远小于 Kₕ = Kw/Kₐ₁ ≈ 2.3×10⁻⁸",
+            normalizeLatexDelimiters(
+                "K_a = 4.7\\times10^{-11} 远小于 K_h = K_w/K_{a1} \\approx 2.3\\times10^{-8}"
+            )
+        )
+    }
+
+    @Test
+    fun flattensMathInsideTableRows() {
+        assertEquals(
+            "| 乳酸 | CH₃CH(OH)COOH | 3.86 |",
+            normalizeLatexDelimiters("| 乳酸 | $\\mathrm{CH_3CH(OH)COOH}$ | 3.86 |")
+        )
+        assertEquals(
+            "| 碳酸 | H₂CO₃（即 CO₂+H₂O） | 6.35 |",
+            normalizeLatexDelimiters("| 碳酸 | $\\mathrm{H_2CO_3}$（即 $\\mathrm{CO_2+H_2O}$） | 6.35 |")
+        )
+    }
+
+    @Test
+    fun keepsPureMathFormulasForLatexRendering() {
+        assertEquals(
+            "${'$'}${'$'}H_2CO_3 \\rightarrow CO_2 + H_2O${'$'}${'$'}",
+            normalizeLatexDelimiters("\\(H_2CO_3 \\rightarrow CO_2 + H_2O\\)")
+        )
+    }
+
+    @Test
     fun preservesCodeCurrencyEscapesAndUnfinishedStreamingMath() {
         listOf(
             "代码 `${'$'}x${'$'}` 和 ``\\(x\\)``",
