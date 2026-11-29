@@ -3,6 +3,22 @@ package moye.wear.wraive.model
 import com.google.gson.annotations.SerializedName
 import java.util.UUID
 
+/**
+ * Unified reasoning-depth tiers. This is the union of the effort levels exposed
+ * by OpenAI (`none/minimal/low/medium/high/xhigh/max`), Anthropic
+ * (`low/medium/high/xhigh/max`), Google (`minimal/low/medium/high/xhigh`) and
+ * DeepSeek (`low/high/max`). Each provider client maps this enum onto its own
+ * wire format; levels a provider lacks are downgraded to the nearest one.
+ */
+enum class ReasoningEffort {
+    MINIMAL,
+    LOW,
+    MEDIUM,
+    HIGH,
+    XHIGH,
+    MAX
+}
+
 data class AssistantProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -14,7 +30,7 @@ data class AssistantProfile(
     val topP: Double = 1.0,
     val maxOutputTokens: Int? = null,
     val reasoningEnabled: Boolean = false,
-    val reasoningBudget: Int? = null,
+    val reasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
     val webSearchEnabled: Boolean = false,
     val searchProviderId: String? = null,
     val memoryEnabled: Boolean = true,

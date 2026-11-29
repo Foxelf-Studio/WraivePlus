@@ -59,6 +59,18 @@ class OpenAiClient(
             addProperty("temperature", request.assistant.temperature)
             addProperty("top_p", request.assistant.topP)
             request.assistant.maxOutputTokens?.let { addProperty("max_tokens", it) }
+            val officialDeepSeek = request.provider.isOfficialDeepSeek()
+            if (request.assistant.reasoningEnabled) {
+                val effort = clampEffortForModel(request.assistant.reasoningEffort, request.model.id)
+                if (officialDeepSeek) {
+                    add("thinking", JsonObject().apply { addProperty("type", "enabled") })
+                    addProperty("reasoning_effort", effort.deepSeekValue())
+                } else {
+                    addProperty("reasoning_effort", effort.openAiValue())
+                }
+            } else if (officialDeepSeek) {
+                add("thinking", JsonObject().apply { addProperty("type", "disabled") })
+            }
             add("messages", chatMessages(request))
             if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
                 request.toolDefinitions.forEach(::add)
@@ -102,6 +114,16 @@ class OpenAiClient(
             addProperty("top_p", request.assistant.topP)
             request.assistant.maxOutputTokens?.let { addProperty("max_output_tokens", it) }
             if (request.systemPrompt.isNotBlank()) addProperty("instructions", request.systemPrompt)
+            if (request.assistant.reasoningEnabled) {
+                val effort = clampEffortForModel(request.assistant.reasoningEffort, request.model.id)
+                add("reasoning", JsonObject().apply {
+                    addProperty(
+                        "effort",
+                        if (request.provider.isOfficialDeepSeek()) effort.deepSeekValue()
+                        else effort.openAiValue()
+                    )
+                })
+            }
             add("input", responsesInput(request))
             if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
                 request.toolDefinitions.forEach { definition ->
