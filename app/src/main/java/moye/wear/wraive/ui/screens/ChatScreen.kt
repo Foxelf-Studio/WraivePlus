@@ -346,7 +346,7 @@ fun ChatScreen(
             }
         }
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
-        // scrolls back to the newest message; holding it for 1s opens the input
+        // scrolls back to the newest message; holding it for 0.5s opens the input
         // sheet.
         val jumpVisible = !followLatest && !state.isScrollInProgress
         val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
@@ -369,7 +369,7 @@ fun ChatScreen(
                             down.consume()
                             var longPressed = false
                             val timer = scope.launch {
-                                delay(1000)
+                                delay(500)
                                 longPressed = true
                                 showInput = true
                             }
