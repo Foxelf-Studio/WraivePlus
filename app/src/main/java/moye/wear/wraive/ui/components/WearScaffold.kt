@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -38,10 +40,10 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import moye.wear.wraive.ui.theme.isLightScheme
 import moye.wear.wraive.ui.tr
 
 val LocalWearBackAction = staticCompositionLocalOf<(() -> Unit)?> { null }
@@ -136,7 +138,7 @@ fun WearListScreen(
                             text = tr(title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -150,14 +152,14 @@ fun WearListScreen(
         ScreenScaffold(
             modifier = modifier.fillMaxSize(),
             scrollState = scrollState,
-            timeText = { TimeText() },
+            timeText = { WraiveTimeText() },
             content = listContent
         )
     } else {
         ScreenScaffold(
             modifier = modifier.fillMaxSize(),
             scrollState = scrollState,
-            timeText = { TimeText() },
+            timeText = { WraiveTimeText() },
             edgeButton = resolvedEdgeButton,
             content = listContent
         )
@@ -189,6 +191,11 @@ fun WearActionButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        border = if (!primary && !danger && MaterialTheme.colorScheme.isLightScheme) {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
@@ -219,7 +226,7 @@ fun WearSectionHeader(title: String) {
         tr(title),
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center
     )
 }
@@ -229,11 +236,22 @@ fun WearInfoCard(title: String, description: String, modifier: Modifier = Modifi
     Column(
         modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp))
+            .then(
+                if (MaterialTheme.colorScheme.isLightScheme) {
+                    Modifier.border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(24.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(tr(title), style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary)
+            color = MaterialTheme.colorScheme.onSurface)
         Text(tr(description), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

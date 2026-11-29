@@ -1,6 +1,7 @@
 package moye.wear.wraive.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -67,6 +68,8 @@ import moye.wear.wraive.model.Attachment
 import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
+import moye.wear.wraive.ui.theme.isLightScheme
+import moye.wear.wraive.ui.theme.linkColor
 import moye.wear.wraive.ui.tr
 import java.text.DateFormat
 import java.util.Date
@@ -135,6 +138,13 @@ internal fun MessageBubble(
                 .widthIn(max = 260.dp)
                 .clip(shape)
                 .background(container)
+                .then(
+                    if (assistant && MaterialTheme.colorScheme.isLightScheme) {
+                        Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    } else {
+                        Modifier
+                    }
+                )
                 .combinedClickable(onClick = {
                     if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
                         onReasoningToggle()
@@ -219,7 +229,7 @@ internal fun MessageBubble(
                             if (index > 0) append("\n")
                             withLink(LinkAnnotation.Url(
                                 citation.url,
-                                TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary))
+                                TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.linkColor))
                             )) { append("${index + 1}. ${citation.title}") }
                         }
                     },
@@ -265,7 +275,7 @@ internal fun MessageBubble(
                 Text(
                     text = timestamp + tr(status),
                     style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.58f)
+                    color = contentColor.copy(alpha = 0.72f)
                 )
             }
             message.error?.takeIf { part != MessagePart.HEADER }?.let {
@@ -427,14 +437,14 @@ private fun ToolMessage(message: ChatMessage, modifier: Modifier) {
             modifier = Modifier
                 .widthIn(max = 220.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.68f))
+                .background(MaterialTheme.colorScheme.secondaryContainer)
                 .padding(horizontal = 9.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = call?.name?.ifBlank { tr("工具") } ?: tr("工具"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.95f),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 13.sp),
                 textAlign = TextAlign.Center
             )

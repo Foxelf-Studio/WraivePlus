@@ -22,6 +22,7 @@ import moye.wear.wraive.model.MemoryEntry
 import moye.wear.wraive.model.MessageSearchHit
 import moye.wear.wraive.model.ModelConfig
 import moye.wear.wraive.model.normalizeModelCapabilities
+import moye.wear.wraive.model.normalized
 import moye.wear.wraive.model.NetworkProxyConfig
 import moye.wear.wraive.model.PromptTransform
 import moye.wear.wraive.model.ProviderConfig
@@ -670,21 +671,10 @@ class AppRepository(
     }
 
     private fun refreshAssistants() {
+        // Normalize before copying: rows written before newer fields existed
+        // deserialize those fields as null and would throw inside copy().
         _assistants.value = load(WraiveDatabase.KIND_ASSISTANT, AssistantProfile::class.java)
-            .map { assistant ->
-                assistant.copy(
-                    name = assistant.name.orEmpty().ifBlank { "Assistant" },
-                    description = assistant.description.orEmpty(),
-                    systemPrompt = assistant.systemPrompt.orEmpty(),
-                    worldBookIds = assistant.worldBookIds.orEmpty(),
-                    mcpServerIds = assistant.mcpServerIds.orEmpty(),
-                    customHeaders = assistant.customHeaders.orEmpty(),
-                    customBody = assistant.customBody.orEmpty(),
-                    imageSize = assistant.imageSize.orEmpty().ifBlank { "1024x1024" },
-                    imageQuality = assistant.imageQuality.orEmpty().ifBlank { "auto" },
-                    imageCount = assistant.imageCount.coerceIn(1, 4)
-                )
-            }
+            .map { it.normalized() }
     }
 
     private fun refreshConversations() {

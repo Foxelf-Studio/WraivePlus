@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import moye.wear.wraive.data.ForeignImportService
 import moye.wear.wraive.model.AppPreferences
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearListScreen
+import moye.wear.wraive.ui.theme.isLightScheme
 import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.WearSelectionField
 import moye.wear.wraive.ui.components.rememberWearFilePicker
@@ -87,6 +89,17 @@ fun AppearanceScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .then(
+                        if (MaterialTheme.colorScheme.isLightScheme) {
+                            Modifier.border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(26.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(
@@ -114,7 +127,7 @@ fun AppearanceScreen(
         item {
             PreferenceSwitch(
                 "动态表面配色",
-                "表面跟随系统主题，强调色固定为品牌色",
+                "仅深色下生效：表面跟随系统，强调色固定为品牌色",
                 preferences.dynamicColor
             ) { checked -> onUpdate { it.copy(dynamicColor = checked) } }
         }

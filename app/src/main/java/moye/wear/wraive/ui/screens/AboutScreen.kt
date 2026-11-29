@@ -1,9 +1,12 @@
 package moye.wear.wraive.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,10 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -40,6 +48,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import moye.wear.wraive.BuildConfig
 import moye.wear.wraive.R
+import moye.wear.wraive.data.UpdateInstaller
+import moye.wear.wraive.network.UpdateCheckResult
+import moye.wear.wraive.network.UpdateChecker
+import moye.wear.wraive.network.UpdateInfo
+import moye.wear.wraive.network.UpdateSource
+import moye.wear.wraive.ui.components.UpdateDownloadDialog
+import moye.wear.wraive.ui.theme.isLightScheme
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.MaterialTheme
@@ -50,15 +65,103 @@ import moye.wear.wraive.ui.components.WearBackButton
 import moye.wear.wraive.ui.tr
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 private const val SOURCE_URL = "https://github.com/Foxelf-Studio/WraivePlus"
 private const val UPSTREAM_URL = "https://github.com/youshen2/Wraive"
 
 @Composable
-fun AboutScreen() {
+fun AboutScreen(httpClient: OkHttpClient) {
     var sourceDialogUrl by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var update by remember { mutableStateOf<UpdateInfo?>(null) }
+    var showUpdate by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf<UpdateSource?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
+
+    fun checkUpdate() {
+        if (checking) return
+        scope.launch {
+            checking = true
+            downloadError = null
+            status = null
+            val result = runCatching { UpdateChecker.fetch(httpClient) }.getOrNull()
+            checking = false
+            when (result) {
+                null, UpdateCheckResult.Unreachable -> status = "无法连接 GitHub / Gitee"
+                UpdateCheckResult.NoRelease -> status = "GitHub / Gitee 暂无发布版本"
+                is UpdateCheckResult.Available -> {
+                    val info = result.info
+                    if (!UpdateChecker.isNewer(info.version, BuildConfig.VERSION_NAME)) {
+                        status = "已是最新版本 v${BuildConfig.VERSION_NAME}"
+                    } else {
+                        update = info
+                        status = "发现新版本 v${info.version}"
+                        showUpdate = true
+                    }
+                }
+            }
+        }
+    }
+
+    fun startDownload(source: UpdateSource) {
+        val info = update ?: return
+        val release = info.releaseFor(source) ?: return
+        if (downloading != null) return
+        scope.launch {
+            downloading = source
+            progress = 0
+            downloadError = null
+            runCatching {
+                UpdateInstaller.downloadAndInstall(context, httpClient, release) { value ->
+                    progress = value
+                }
+            }.onSuccess {
+                showUpdate = false
+            }.onFailure {
+                downloadError = it.message ?: "下载失败"
+            }
+            downloading = null
+        }
+    }
+
+    fun openPage(url: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { downloadError = "此设备没有可用的浏览器" }
+    }
+
     WearListScreen("关于软件") {
         item(key = "app-identity") { AppIdentity() }
+        item(key = "update-section") { AboutSectionLabel("更新") }
+        item(key = "update-check") {
+            WearActionButton(
+                label = if (checking) "正在检查更新…" else "检查更新",
+                secondary = status ?: "当前版本 v${BuildConfig.VERSION_NAME} · GitHub / Gitee",
+                icon = Icons.Default.Refresh,
+                enabled = !checking,
+                onClick = { checkUpdate() }
+            )
+        }
+        update?.takeIf { !showUpdate }?.let { info ->
+            item(key = "update-download") {
+                WearActionButton(
+                    label = "下载 v${info.version}",
+                    secondary = "GitHub / Gitee 双下载源",
+                    icon = Icons.Default.SystemUpdate,
+                    primary = true,
+                    onClick = { showUpdate = true }
+                )
+            }
+        }
         item(key = "developer-section") { AboutSectionLabel("开发者") }
         item(key = "developer-foxelf") {
             DeveloperPanel(R.drawable.foxelf_studio, "Foxelf Studio", "二次开发")
@@ -104,7 +207,20 @@ fun AboutScreen() {
             Text("Wraive+ · Based on Wraive by MOYE",
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                 style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (showUpdate) {
+        update?.let { info ->
+            UpdateDownloadDialog(
+                info = info,
+                downloading = downloading,
+                progress = progress,
+                error = downloadError,
+                onDownload = { startDownload(it) },
+                onOpenPage = { openPage(it) },
+                onDismiss = { if (downloading == null) showUpdate = false }
+            )
         }
     }
     sourceDialogUrl?.let { url ->
@@ -155,12 +271,12 @@ private fun AppIdentity() {
             modifier = Modifier.size(76.dp))
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.secondary)
         Text(Build.MODEL, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp, start = 12.dp, end = 12.dp))
     }
@@ -178,6 +294,17 @@ private fun AboutPanel(title: String, icon: ImageVector, content: @Composable Co
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(
+                if (MaterialTheme.colorScheme.isLightScheme) {
+                    Modifier.border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(24.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +312,7 @@ private fun AboutPanel(title: String, icon: ImageVector, content: @Composable Co
                 tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
             Text(tr(title), style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(6.dp))
         content()
@@ -201,6 +328,17 @@ private fun DeveloperPanel(
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(
+                if (MaterialTheme.colorScheme.isLightScheme) {
+                    Modifier.border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(24.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

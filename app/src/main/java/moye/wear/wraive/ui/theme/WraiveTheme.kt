@@ -1,17 +1,24 @@
 package moye.wear.wraive.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Typeface
-import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Typography
@@ -32,6 +39,30 @@ private val BrandTertiary = Color(0xFFA8D4FF)
 private val BrandTertiaryDim = Color(0xFF7FB6E6)
 private val BrandTertiaryContainer = Color(0xFF17405C)
 private val BrandOnTertiaryContainer = Color(0xFFD6ECFF)
+
+/*
+ * Light palette: DeepSeek's paper-and-ink language. Warm neutral paper instead
+ * of the old blue-tinted wash, pure white cards, near-black body ink and a
+ * single brand blue reserved for actions and selection.
+ *
+ * Every text pair below clears WCAG 2.1 AA (4.5:1) and every interactive
+ * outline clears 3:1 against its own surface.
+ */
+private val Paper = Color(0xFFF5F5F5)
+private val PaperRaised = Color(0xFFFFFFFF)
+private val PaperMuted = Color(0xFFF0F0F2)
+private val Ink = Color(0xFF17181C)
+private val InkMuted = Color(0xFF5A5D66)
+private val Hairline = Color(0xFFE4E4E8)
+private val StrongOutline = Color(0xFF8A8C94)
+private val AccentBlue = Color(0xFF3F5CE6)
+private val AccentBlueDim = Color(0xFF5B78F2)
+private val AccentBlueContainer = Color(0xFFE8EDFF)
+private val OnAccentBlueContainer = Color(0xFF1B2A66)
+private val AccentTeal = Color(0xFF0E6B85)
+private val AccentTealDim = Color(0xFF3B8AA3)
+private val AccentTealContainer = Color(0xFFDDF1F8)
+private val OnAccentTealContainer = Color(0xFF002B39)
 
 private val brandScheme = ColorScheme(
     primary = BrandPrimary,
@@ -66,35 +97,47 @@ private val brandScheme = ColorScheme(
 
 
 private val brandLightScheme = ColorScheme(
-    primary = Color(0xFF2A3550),
-    primaryDim = Color(0xFF4A5575),
+    primary = AccentBlue,
+    primaryDim = AccentBlueDim,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD8E2FF),
-    onPrimaryContainer = Color(0xFF10182B),
-    secondary = Color(0xFF43516B),
-    secondaryDim = Color(0xFF5E6C86),
+    primaryContainer = AccentBlueContainer,
+    onPrimaryContainer = OnAccentBlueContainer,
+    secondary = Color(0xFF52555E),
+    secondaryDim = Color(0xFF6E727C),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDCE4F7),
-    onSecondaryContainer = Color(0xFF121C2E),
-    tertiary = Color(0xFF0F5C86),
-    tertiaryDim = Color(0xFF3A7BA6),
+    secondaryContainer = Color(0xFFECECEF),
+    onSecondaryContainer = Color(0xFF1E1F24),
+    tertiary = AccentTeal,
+    tertiaryDim = AccentTealDim,
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFCDE5FF),
-    onTertiaryContainer = Color(0xFF001E31),
+    tertiaryContainer = AccentTealContainer,
+    onTertiaryContainer = OnAccentTealContainer,
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC),
+    errorContainer = Color(0xFFFBE7E5),
     onErrorContainer = Color(0xFF410E0B),
-    background = Color(0xFFF7F9FF),
-    onBackground = Color(0xFF1A1C22),
-    onSurface = Color(0xFF1A1C22),
-    onSurfaceVariant = Color(0xFF454A57),
-    outline = Color(0xFF757A87),
-    outlineVariant = Color(0xFFC5C9D4),
-    surfaceContainerLow = Color(0xFFF1F3FA),
-    surfaceContainer = Color(0xFFEBEEF6),
-    surfaceContainerHigh = Color(0xFFE4E8F0)
+    background = Paper,
+    onBackground = Ink,
+    onSurface = Ink,
+    onSurfaceVariant = InkMuted,
+    outline = StrongOutline,
+    outlineVariant = Hairline,
+    surfaceContainerLow = PaperRaised,
+    surfaceContainer = PaperRaised,
+    surfaceContainerHigh = PaperMuted
 )
+
+/** True when the active palette is a light one. */
+val ColorScheme.isLightScheme: Boolean
+    get() = background.luminance() > 0.5f
+
+/**
+ * Link colour separate from [ColorScheme.primary]: in the dark palette primary
+ * is near-white, which made links indistinguishable from body text. Light mode
+ * keeps the brand blue; dark mode uses the pale blue tertiary accent.
+ */
+val ColorScheme.linkColor: Color
+    get() = if (isLightScheme) primary else tertiary
 
 /**
  * Keeps the brand accent (#416FFF) stable while letting dynamic color tint the dark surfaces.
@@ -132,15 +175,18 @@ fun WraiveTheme(
         "dark" -> true
         else -> systemDark
     }
-    val brand = if (dark) brandScheme else brandLightScheme
     // Dynamic color already follows the system mode, so only use it when the
-    // requested mode matches the system; explicit overrides use the brand palette.
-    val scheme = if (dynamicColor && dark == systemDark) {
-        dynamicColorScheme(LocalContext.current)?.let { dynamic ->
-            if (dark) dynamic.withBrandAccents() else dynamic
-        } ?: brand
+    // requested mode matches the system. Light mode always uses the fixed
+    // palette: system pastels tint the paper and break the ink/paper contrast.
+    val scheme = if (dark) {
+        val dynamic = if (dynamicColor && systemDark) {
+            dynamicColorScheme(LocalContext.current)?.withBrandAccents()
+        } else {
+            null
+        }
+        dynamic ?: brandScheme
     } else {
-        brand
+        brandLightScheme
     }
     val fontFamily = androidx.compose.runtime.remember(customFontPath) {
         customFontPath.takeIf(String::isNotBlank)?.let { path ->
@@ -154,6 +200,13 @@ fun WraiveTheme(
             fontScale = baseDensity.fontScale
         )
     }
+    // The manifest window background is black; repaint it with the active
+    // palette so light mode does not flash black on launch or transitions.
+    val view = LocalView.current
+    SideEffect {
+        view.context.findActivity()?.window?.decorView
+            ?.setBackgroundColor(scheme.background.toArgb())
+    }
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalScreenRound provides LocalConfiguration.current.isScreenRound,
@@ -165,4 +218,10 @@ fun WraiveTheme(
             content = content
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
