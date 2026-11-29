@@ -11,9 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
@@ -164,9 +167,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
-    val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val floatingButtonBottom = (configuration.screenHeightDp.dp * 0.25f).coerceIn(36.dp, 52.dp)
     var followLatest by remember(conversation.id) { mutableStateOf(true) }
     // Mirrors WearQQ Next: the jump button turns into an unread counter while scrolled up.
     var pendingBelow by remember(conversation.id) { mutableIntStateOf(0) }
@@ -344,19 +345,16 @@ fun ChatScreen(
                 item(key = "chat-bottom") { Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom")) }
             }
         }
-        // Jump control with the WearQQ Next fade/scale transition. The button is
-        // anchored bottom-end with the scaffold's floating-button inset so it stays
-        // inside the round display's safe area.
+        // Jump control: a bottom-centre button with a bigger chevron. Tapping
+        // scrolls back to the newest message; holding it for 1s opens the input
+        // sheet.
         val jumpVisible = !followLatest && !state.isScrollInProgress
         val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
         val jumpScale by animateFloatAsState(if (jumpVisible) 1f else 0.72f, tween(140), label = "jump-scale")
         if (jumpAlpha > 0.02f) {
             Box(
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(
-                        end = if (configuration.isScreenRound) 16.dp else 4.dp,
-                        bottom = floatingButtonBottom
-                    )
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = if (generating) 56.dp else 12.dp)
                     .requiredSize(25.dp)
                     .graphicsLayer {
                         alpha = jumpAlpha
@@ -365,11 +363,25 @@ fun ChatScreen(
                     }
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable {
-                        scope.launch {
-                            state.animateScrollToItem(bottomIndex)
-                            followLatest = true
-                            pendingBelow = 0
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            var longPressed = false
+                            val timer = scope.launch {
+                                delay(1000)
+                                longPressed = true
+                                showInput = true
+                            }
+                            val up = waitForUpOrCancellation()
+                            timer.cancel()
+                            if (up != null && !longPressed) {
+                                scope.launch {
+                                    state.animateScrollToItem(bottomIndex)
+                                    followLatest = true
+                                    pendingBelow = 0
+                                }
+                            }
                         }
                     }
                     .testTag("chat-jump-to-bottom"),
@@ -386,7 +398,7 @@ fun ChatScreen(
                         Icons.Default.KeyboardArrowDown,
                         contentDescription = tr("回到最新消息"),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(9.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
