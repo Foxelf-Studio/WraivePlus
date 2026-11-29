@@ -38,10 +38,19 @@ class AnthropicClient(
             add("system", systemBlocks(request))
             add("messages", messageBlocks(request))
             if (request.assistant.reasoningEnabled) {
-                add("thinking", JsonObject().apply {
-                    addProperty("type", "enabled")
-                    addProperty("budget_tokens", request.assistant.reasoningBudget ?: 4_096)
-                })
+                val effort = clampEffortForModel(request.assistant.reasoningEffort, request.model.id)
+                val id = request.model.id.lowercase()
+                val usesEffort = id.contains("-4.7") || id.contains("-5") ||
+                    id.contains("opus-5") || id.contains("sonnet-5") || id.contains("haiku-5")
+                if (usesEffort) {
+                    add("thinking", JsonObject().apply { addProperty("type", "enabled") })
+                    addProperty("effort", effort.anthropicValue())
+                } else {
+                    add("thinking", JsonObject().apply {
+                        addProperty("type", "enabled")
+                        addProperty("budget_tokens", effort.budgetTokens())
+                    })
+                }
             }
             if (request.toolDefinitions.isNotEmpty()) {
                 add("tools", anthropicTools(request.toolDefinitions))

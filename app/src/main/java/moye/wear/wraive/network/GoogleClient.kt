@@ -40,9 +40,15 @@ class GoogleClient(
                 addProperty("topP", request.assistant.topP)
                 request.assistant.maxOutputTokens?.let { addProperty("maxOutputTokens", it) }
                 if (request.assistant.reasoningEnabled) {
+                    val effort = clampEffortForModel(request.assistant.reasoningEffort, request.model.id)
+                    val id = request.model.id.lowercase()
                     add("thinkingConfig", JsonObject().apply {
                         addProperty("includeThoughts", true)
-                        request.assistant.reasoningBudget?.let { addProperty("thinkingBudget", it) }
+                        if (id.contains("gemini-3") || id.contains("gemini-4") || id.contains("gemini-5")) {
+                            addProperty("thinkingLevel", effort.googleValue())
+                        } else {
+                            addProperty("thinkingBudget", effort.budgetTokens())
+                        }
                     })
                 }
             })

@@ -25,6 +25,7 @@ import moye.wear.wraive.model.ModelConfig
 import moye.wear.wraive.model.ModelCapability
 import moye.wear.wraive.model.ModelRef
 import moye.wear.wraive.model.ProviderConfig
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.SearchProviderConfig
 import moye.wear.wraive.model.WorldBookEntry
 import moye.wear.wraive.ui.components.ConfirmActionDialog
@@ -160,6 +161,9 @@ private fun AssistantEditorDialog(
     var reasoning by remember(original?.id, visible) {
         mutableStateOf(original?.reasoningEnabled ?: false)
     }
+    var reasoningEffort by remember(original?.id, visible) {
+        mutableStateOf(original?.reasoningEffort ?: ReasoningEffort.HIGH)
+    }
     var webSearch by remember(original?.id, visible) {
         mutableStateOf(original?.webSearchEnabled ?: false)
     }
@@ -223,7 +227,7 @@ private fun AssistantEditorDialog(
                     topP = original?.topP ?: 1.0,
                     maxOutputTokens = original?.maxOutputTokens,
                     reasoningEnabled = reasoning,
-                    reasoningBudget = original?.reasoningBudget,
+                    reasoningEffort = reasoningEffort,
                     webSearchEnabled = webSearch,
                     searchProviderId = searchProviderId,
                     memoryEnabled = memory,
@@ -362,6 +366,17 @@ private fun AssistantEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            if (reasoning) {
+                item {
+                    WearSelectionField(
+                        label = "思考强度",
+                        value = reasoningEffort,
+                        options = ReasoningEffort.entries.toList(),
+                        onSelect = { reasoningEffort = it },
+                        optionLabel = ::effortLabel
+                    )
+                }
+            }
             if (memory) {
                 item {
                     SwitchButton(
@@ -475,4 +490,13 @@ private fun AssistantEditorDialog(
             onDelete?.invoke()
         }
     )
+}
+
+private fun effortLabel(effort: ReasoningEffort): String = when (effort) {
+    ReasoningEffort.MINIMAL -> "极低 · minimal"
+    ReasoningEffort.LOW -> "低 · low"
+    ReasoningEffort.MEDIUM -> "中 · medium"
+    ReasoningEffort.HIGH -> "高 · high"
+    ReasoningEffort.XHIGH -> "超高 · xhigh"
+    ReasoningEffort.MAX -> "最高 · max"
 }
