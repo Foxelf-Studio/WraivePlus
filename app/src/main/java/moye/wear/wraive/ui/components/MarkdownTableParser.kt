@@ -127,6 +127,12 @@ internal fun renderTableCell(cell: String): String {
     text = text.replace(Regex("(?i)<br\\s*/?>"), "\n")
     text = text.replace(Regex("(?is)<sup>(.*?)</sup>")) { toScript(it.groupValues[1], SUPERSCRIPTS) }
     text = text.replace(Regex("(?is)<sub>(.*?)</sub>")) { toScript(it.groupValues[1], SUBSCRIPTS) }
+    // Cells are plain Compose text, so LaTeX has to be flattened here rather than
+    // being handed to Markwon.
+    text = text.replace(Regex("""\$\$([\s\S]*?)\$\$|\$([^$\n]+?)\$""")) { match ->
+        latexToPlainText(match.groupValues[1].ifBlank { match.groupValues[2] })
+    }
+    text = convertBareLatex(text)
     text = text.replace(Regex("\\^\\{([^{}]*)\\}")) { toScript(it.groupValues[1], SUPERSCRIPTS) }
     text = text.replace(Regex("_\\{([^{}]*)\\}")) { toScript(it.groupValues[1], SUBSCRIPTS) }
     text = text.replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")

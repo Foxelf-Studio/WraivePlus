@@ -40,7 +40,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import moye.wear.wraive.BuildConfig
 import moye.wear.wraive.R
 import moye.wear.wraive.data.UpdateInstaller
+import moye.wear.wraive.data.appReleaseNotes
+import moye.wear.wraive.data.releaseNotesFor
 import moye.wear.wraive.network.UpdateCheckResult
 import moye.wear.wraive.network.UpdateChecker
 import moye.wear.wraive.network.UpdateInfo
@@ -83,6 +84,7 @@ fun AboutScreen(httpClient: OkHttpClient) {
     var downloading by remember { mutableStateOf<UpdateSource?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var downloadError by remember { mutableStateOf<String?>(null) }
+    var showChangelog by remember { mutableStateOf(false) }
 
     fun checkUpdate() {
         if (checking) return
@@ -193,15 +195,24 @@ fun AboutScreen(httpClient: OkHttpClient) {
                     color = MaterialTheme.colorScheme.onSurface)
             }
         }
-        item(key = "changelog-section") { AboutSectionLabel("版本记录") }
+        item(key = "changelog-section") { AboutSectionLabel("更新日志") }
         item(key = "changelog") {
+            val current = releaseNotesFor(BuildConfig.VERSION_NAME)
             AboutPanel("更新内容", Icons.Default.History) {
-                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium,
+                Text("v${current.version}", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
-                stringArrayResource(R.array.changelog_entries).forEach { entry ->
+                current.notes.forEach { entry ->
                     ChangelogBulletItem(entry)
                 }
             }
+        }
+        item(key = "changelog-history") {
+            WearActionButton(
+                label = "查看更新历史",
+                secondary = appReleaseNotes.joinToString(" · ") { "v${it.version}" },
+                icon = Icons.Default.History,
+                onClick = { showChangelog = true }
+            )
         }
         item(key = "footer") {
             Text("Wraive+ · Based on Wraive by MOYE",
@@ -221,6 +232,19 @@ fun AboutScreen(httpClient: OkHttpClient) {
                 onOpenPage = { openPage(it) },
                 onDismiss = { if (downloading == null) showUpdate = false }
             )
+        }
+    }
+    if (showChangelog) {
+        Dialog(visible = true, onDismissRequest = { showChangelog = false }) {
+            WearListScreen("更新历史", edgeButton = { WearBackButton { showChangelog = false } }) {
+                appReleaseNotes.forEach { release ->
+                    item(key = "release-${release.version}") {
+                        AboutPanel("v${release.version}", Icons.Default.History) {
+                            release.notes.forEach { note -> ChangelogBulletItem(note) }
+                        }
+                    }
+                }
+            }
         }
     }
     sourceDialogUrl?.let { url ->

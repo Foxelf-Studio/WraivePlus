@@ -29,6 +29,19 @@ class MarkdownTableParserTest {
     }
 
     @Test
+    fun flattensLatexInsideCells() {
+        assertEquals(
+            "CH₃CH(OH)COOH",
+            renderTableCell("$\\mathrm{CH_3CH(OH)COOH}$")
+        )
+        assertEquals(
+            "H₂CO₃（即 CO₂+H₂O）",
+            renderTableCell("$\\mathrm{H_2CO_3}$（即 $\\mathrm{CO_2+H_2O}$）")
+        )
+        assertEquals("HCO₃⁻", renderTableCell("$\\mathrm{HCO_3^-}$"))
+    }
+
+    @Test
     fun keepsEscapedPipesInsideCells() {
         val markdown = """
             | A | B |

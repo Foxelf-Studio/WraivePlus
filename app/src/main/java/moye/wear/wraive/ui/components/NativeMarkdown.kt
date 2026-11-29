@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -79,11 +80,16 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
     val textSizePx = with(density) { textSize.toPx() }
     val textColor = color.toArgb()
     val linkColor = MaterialTheme.colorScheme.linkColor.toArgb()
+    // JLatexMath draws thin glyphs; low-density panels make them look washed out,
+    // so formulas render a little larger there. The body text keeps its size.
+    val densityDpi = LocalConfiguration.current.densityDpi
+    val latexScale = if (densityDpi <= 320) 1.2f else 1.08f
+    val latexSizePx = textSizePx * latexScale
     val needsLatex = remember(markdown) {
         markdown.any { it == '$' } || markdown.contains("\\(") || markdown.contains("\\[")
     }
-    val markwon = remember(textSizePx, textColor, needsLatex) {
-        cachedNativeMarkwon(context, textSizePx, textColor, needsLatex)
+    val markwon = remember(latexSizePx, textColor, needsLatex) {
+        cachedNativeMarkwon(context, latexSizePx, textColor, needsLatex)
     }
     val normalized = remember(markdown) { normalizeLatexDelimiters(markdown.trim()) }
     val cacheable = remember(markdown) {
