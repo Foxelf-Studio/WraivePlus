@@ -12,10 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -92,7 +94,6 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -112,12 +113,14 @@ import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
 import moye.wear.wraive.ui.components.WearNoticeDialog
+import moye.wear.wraive.ui.components.WraiveTimeText
 import moye.wear.wraive.ui.navigation.SwipeBackGuard
 import moye.wear.wraive.ui.components.WearImagePickerOverlay
 import moye.wear.wraive.ui.components.deleteCapturedPhoto
 import moye.wear.wraive.ui.components.rememberWearCameraCapture
 import moye.wear.wraive.ui.components.rememberWearImagePicker
 import moye.wear.wraive.ui.components.rememberWearMultiFilePicker
+import moye.wear.wraive.ui.theme.isLightScheme
 import moye.wear.wraive.ui.tr
 
 /**
@@ -251,7 +254,7 @@ fun ChatScreen(
         ScreenScaffold(
             modifier = Modifier.fillMaxSize(),
             scrollState = state,
-            timeText = { TimeText() },
+            timeText = { WraiveTimeText() },
             edgeButton = {
                 val size = EdgeButtonSize.ExtraSmall
                 EdgeButton(
@@ -296,7 +299,7 @@ fun ChatScreen(
                     ListHeader(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                         Text(
                             conversation.title,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1
                         )
@@ -361,8 +364,32 @@ fun ChatScreen(
                         scaleX = jumpScale
                         scaleY = jumpScale
                     }
+                    .then(
+                        if (MaterialTheme.colorScheme.isLightScheme) {
+                            Modifier.shadow(4.dp, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(
+                        if (MaterialTheme.colorScheme.isLightScheme) {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        }
+                    )
+                    .then(
+                        if (MaterialTheme.colorScheme.isLightScheme) {
+                            Modifier.border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
+                                CircleShape
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -576,6 +603,7 @@ private fun ChatInputDialog(
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 ScreenScaffold(
                     scrollState = listState,
+                    timeText = { WraiveTimeText() },
                     edgeButton = {
                         val size = EdgeButtonSize.ExtraSmall
                         EdgeButton(
@@ -620,7 +648,7 @@ private fun ChatInputDialog(
                                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                                         focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
                                     ),
                                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                                 )

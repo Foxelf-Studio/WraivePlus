@@ -32,9 +32,10 @@ import moye.wear.wraive.compat.DeviceCompatibility
 import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.BuildConfig
 import moye.wear.wraive.network.BalanceClient
+import moye.wear.wraive.network.UpdateCheckResult
 import moye.wear.wraive.network.UpdateChecker
 import moye.wear.wraive.network.UpdateInfo
-import moye.wear.wraive.ui.components.UpdateAvailableDialog
+import moye.wear.wraive.ui.components.UpdateNoticeDialog
 import moye.wear.wraive.network.BalanceState
 import moye.wear.wraive.model.AttachmentKind
 import moye.wear.wraive.model.AssistantProfile
@@ -150,9 +151,11 @@ fun AppNavigation(graph: AppGraph) {
         val prefs = graph.preferences.preferences.value
         val now = System.currentTimeMillis()
         if (now - prefs.lastUpdateCheckAt < 6 * 60 * 60 * 1000L) return@LaunchedEffect
-        val info = UpdateChecker.fetch(graph.httpClient)
-        if (info == null) return@LaunchedEffect
+        val result = UpdateChecker.fetch(graph.httpClient)
+        if (result == UpdateCheckResult.Unreachable) return@LaunchedEffect
         graph.preferences.update { it.copy(lastUpdateCheckAt = now) }
+        if (result !is UpdateCheckResult.Available) return@LaunchedEffect
+        val info = result.info
         if (
             UpdateChecker.isNewer(info.version, BuildConfig.VERSION_NAME) &&
             info.version != prefs.ignoredUpdateVersion
@@ -161,16 +164,12 @@ fun AppNavigation(graph: AppGraph) {
         }
     }
     pendingUpdate?.let { info ->
-        UpdateAvailableDialog(
-            info = info,
-            onDownload = {
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse(info.url))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                }
+        UpdateNoticeDialog(
+            version = info.version,
+            notes = info.notes,
+            onOpenAbout = {
                 pendingUpdate = null
+                navController.navigate(Routes.ABOUT)
             },
             onIgnore = {
                 graph.preferences.update { it.copy(ignoredUpdateVersion = info.version) }
@@ -600,7 +599,7 @@ fun AppNavigation(graph: AppGraph) {
                     )
                 }
             }
-            composable(Routes.ABOUT) { AboutScreen() }
+            composable(Routes.ABOUT) { AboutScreen(httpClient = graph.httpClient) }
             composable(Routes.SEARCH) {
                 SearchProvidersScreen(
                     providers = searchProviders,

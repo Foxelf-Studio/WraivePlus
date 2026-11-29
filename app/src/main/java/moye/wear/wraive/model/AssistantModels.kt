@@ -45,6 +45,32 @@ data class AssistantProfile(
     val sortOrder: Int = 0
 )
 
+/**
+ * Gson constructs persisted models without calling Kotlin constructors, so a
+ * field that did not exist when a row was written deserializes as null even
+ * when the property is declared non-null. This repairs such rows before they
+ * are copied, compared or rendered.
+ */
+@Suppress("USELESS_CAST")
+fun AssistantProfile.normalized(): AssistantProfile {
+    // The cast defeats the compile-time non-null type; legacy rows can hold null.
+    val safeEffort = (reasoningEffort as ReasoningEffort?) ?: ReasoningEffort.HIGH
+    return copy(
+        id = id.orEmpty().ifBlank { UUID.randomUUID().toString() },
+        name = name.orEmpty().ifBlank { "Assistant" },
+        description = description.orEmpty(),
+        systemPrompt = systemPrompt.orEmpty(),
+        reasoningEffort = safeEffort,
+        worldBookIds = worldBookIds.orEmpty(),
+        mcpServerIds = mcpServerIds.orEmpty(),
+        customHeaders = customHeaders.orEmpty(),
+        customBody = customBody.orEmpty(),
+        imageSize = imageSize.orEmpty().ifBlank { "1024x1024" },
+        imageQuality = imageQuality.orEmpty().ifBlank { "auto" },
+        imageCount = imageCount.coerceIn(1, 4)
+    )
+}
+
 data class QuickPhrase(
     val id: String = UUID.randomUUID().toString(),
     val title: String,

@@ -2,5 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="generated_images" path="generated_images/" />
     <cache-path name="temporary_generated_images" path="generated_images/" />
+    <cache-path name="updates" path="updates/" />
     <files-path name="camera" path="camera/" />
 </paths>

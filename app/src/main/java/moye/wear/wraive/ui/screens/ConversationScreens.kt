@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -86,7 +87,9 @@ fun ConversationsScreen(
     val todayStart = remember { startOfTodayMillis() }
     val today = unpinned.filter { it.updatedAt >= todayStart }
     val older = unpinned.filter { it.updatedAt < todayStart }
-    var olderShown by remember { mutableIntStateOf(0) }
+    // Kept in the HOME back-stack entry: opening a chat and coming back must
+    // not collapse the list. A fresh app launch starts from 0 again.
+    var olderShown by rememberSaveable { mutableIntStateOf(0) }
 
     WearListScreen(
         title = if (archived) "归档会话" else "会话",

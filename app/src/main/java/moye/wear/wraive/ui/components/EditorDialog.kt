@@ -129,7 +129,7 @@ fun WearTextField(
             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
             cursorColor = MaterialTheme.colorScheme.primary,
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline
         ),
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
     )

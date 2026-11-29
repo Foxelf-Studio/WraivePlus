@@ -40,6 +40,7 @@ import io.noties.markwon.ext.tasklist.TaskListPlugin
 import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.image.AsyncDrawableScheduler
+import moye.wear.wraive.ui.theme.linkColor
 
 @Composable
 internal fun MarkdownMessageText(text: String, color: Color) {
@@ -77,6 +78,7 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
     val textSize = MaterialTheme.typography.bodyMedium.fontSize
     val textSizePx = with(density) { textSize.toPx() }
     val textColor = color.toArgb()
+    val linkColor = MaterialTheme.colorScheme.linkColor.toArgb()
     val needsLatex = remember(markdown) {
         markdown.any { it == '$' } || markdown.contains("\\(") || markdown.contains("\\[")
     }
@@ -91,7 +93,7 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
         factory = { viewContext ->
             TextView(viewContext).apply {
                 setTextColor(textColor)
-                setLinkTextColor(textColor)
+                setLinkTextColor(linkColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize.value)
                 includeFontPadding = false
                 setLineSpacing(0f, 1.08f)
@@ -100,7 +102,7 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
         },
         update = { textView ->
             textView.setTextColor(textColor)
-            textView.setLinkTextColor(textColor)
+            textView.setLinkTextColor(linkColor)
             when {
                 needsLatex -> setStreamingMarkdown(markwon, textView, normalized)
                 cacheable -> setCachedMarkdown(markwon, textView, normalized)
@@ -189,7 +191,7 @@ private fun setCachedMarkdown(markwon: Markwon, textView: TextView, markdown: St
 private fun CodeCard(source: String, language: String) {
     val keywordColor = MaterialTheme.colorScheme.tertiary
     val literalColor = MaterialTheme.colorScheme.secondary
-    val commentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+    val commentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     val numberColor = MaterialTheme.colorScheme.primary
     val highlighted = remember(source, keywordColor, literalColor, commentColor, numberColor) {
         highlightCode(source, keywordColor, literalColor, commentColor, numberColor)
