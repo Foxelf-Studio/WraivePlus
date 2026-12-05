@@ -78,9 +78,15 @@ class ChatEngine(
 
     suspend fun createConversation(
         assistantId: String,
-        temporary: Boolean = false
+        temporary: Boolean = false,
+        quickAsk: Boolean = false
     ): Conversation {
-        val conversation = Conversation(assistantId = assistantId, temporary = temporary)
+        val conversation = Conversation(
+            assistantId = assistantId,
+            temporary = temporary,
+            quickAsk = quickAsk,
+            title = if (quickAsk) "快速问答" else "新对话"
+        )
         repository.upsertConversation(conversation)
         if (temporary) _temporaryMessages.value += conversation.id to emptyList()
         return conversation
@@ -219,9 +225,14 @@ class ChatEngine(
         var requestLog: RequestLog? = null
         var completedUsage = TokenUsage()
         try {
-            val assistant = repository.assistants.value.firstOrNull {
+            val configuredAssistant = repository.assistants.value.firstOrNull {
                 it.id == originalConversation.assistantId
             } ?: error("助手不存在")
+            val assistant = if (originalConversation.quickAsk) {
+                configuredAssistant.copy(reasoningEnabled = false)
+            } else {
+                configuredAssistant
+            }
             val modelRef = assistant.model ?: error("请先为助手选择模型")
             val provider = repository.providers.value.firstOrNull {
                 it.id == modelRef.providerId && it.enabled
@@ -311,7 +322,9 @@ class ChatEngine(
                 ).collect { event ->
                     when (event) {
                         is StreamEvent.TextDelta -> content += event.text
-                        is StreamEvent.ReasoningDelta -> reasoning += event.text
+                        is StreamEvent.ReasoningDelta -> if (!originalConversation.quickAsk) {
+                            reasoning += event.text
+                        }
                         is StreamEvent.ToolDelta -> mergeToolDelta(calls, event.call)
                         is StreamEvent.ProviderContent -> providerContent = event.content
                         is StreamEvent.Usage -> usage = usage.merge(event.usage)

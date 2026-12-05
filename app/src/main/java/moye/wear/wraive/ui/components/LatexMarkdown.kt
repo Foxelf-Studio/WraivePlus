@@ -31,6 +31,7 @@ private val superscripts = mapOf(
 private val symbols = listOf(
     "\\rightleftharpoons" to "⇌",
     "\\leftrightharpoons" to "⇌",
+    "\\sft" to "",
     "\\longrightarrow" to "→",
     "\\rightarrow" to "→",
     "\\leftarrow" to "←",

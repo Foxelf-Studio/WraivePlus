@@ -87,7 +87,8 @@ fun BalanceCard(
         }
         IconButton(
             onClick = onRefresh,
-            enabled = state !is BalanceState.Loading
+            enabled = state !is BalanceState.Loading,
+            modifier = Modifier.hapticTap(state !is BalanceState.Loading)
         ) {
             Icon(
                 Icons.Default.Refresh,

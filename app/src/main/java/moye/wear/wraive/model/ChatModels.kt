@@ -134,7 +134,10 @@ data class Conversation(
     @SerializedName(value = "summary", alternate = ["i"])
     val summary: String = "",
     @SerializedName(value = "lastMessagePreview", alternate = ["j"])
-    val lastMessagePreview: String = ""
+    val lastMessagePreview: String = "",
+    /** Quick-answer chats always disable the assistant's reasoning mode. */
+    @SerializedName(value = "quickAsk", alternate = ["k"])
+    val quickAsk: Boolean = false
 )
 
 sealed interface StreamEvent {

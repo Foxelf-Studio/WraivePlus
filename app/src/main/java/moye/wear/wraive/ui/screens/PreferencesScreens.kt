@@ -42,6 +42,7 @@ import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.theme.isLightScheme
 import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.WearSelectionField
+import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.components.rememberWearFilePicker
 import moye.wear.wraive.ui.tr
 
@@ -192,6 +193,13 @@ fun AppearanceScreen(
         }
         item {
             PreferenceSwitch(
+                "输入页按钮极简化",
+                "输入页仅保留紧凑图标按钮：语音、拍照、相册、附件",
+                preferences.inputButtonsMinimal
+            ) { checked -> onUpdate { it.copy(inputButtonsMinimal = checked) } }
+        }
+        item {
+            PreferenceSwitch(
                 "后台生成",
                 "离开应用后继续接收回复",
                 preferences.backgroundGeneration
@@ -247,7 +255,7 @@ private fun PreferenceSwitch(
         onCheckedChange = onCheckedChange,
         label = { Text(tr(label), style = MaterialTheme.typography.labelMedium) },
         secondaryLabel = { Text(tr(secondary), style = MaterialTheme.typography.bodySmall) },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().hapticTap()
     )
 }
 

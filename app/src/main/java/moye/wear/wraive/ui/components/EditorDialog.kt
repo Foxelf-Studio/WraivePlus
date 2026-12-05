@@ -93,7 +93,11 @@ fun FullScreenEditor(
         WearListScreen(
             title = title,
             edgeButton = {
-                EdgeButton(onClick = onSave, enabled = saveEnabled) { Text(tr("保存")) }
+                EdgeButton(
+                    onClick = onSave,
+                    enabled = saveEnabled,
+                    modifier = Modifier.hapticTap(saveEnabled)
+                ) { Text(tr("保存")) }
             }
         ) {
             content()

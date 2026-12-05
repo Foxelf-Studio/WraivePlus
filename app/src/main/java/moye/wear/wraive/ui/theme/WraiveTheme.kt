@@ -24,6 +24,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Typography
 import androidx.wear.compose.material3.dynamicColorScheme
 import moye.wear.wraive.ui.LocalUiLocaleTag
+import moye.wear.wraive.ui.components.LocalHapticsEnabled
 
 val LocalScreenRound = staticCompositionLocalOf { true }
 
@@ -167,6 +168,7 @@ fun WraiveTheme(
     localeTag: String = "system",
     themeMode: String = "system",
     displayScale: Float = 1f,
+    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -210,7 +212,8 @@ fun WraiveTheme(
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
         LocalScreenRound provides LocalConfiguration.current.isScreenRound,
-        LocalUiLocaleTag provides localeTag
+        LocalUiLocaleTag provides localeTag,
+        LocalHapticsEnabled provides hapticsEnabled
     ) {
         MaterialTheme(
             colorScheme = scheme,

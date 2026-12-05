@@ -109,7 +109,13 @@ class ChatStreamingTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("chat-list").performTouchInput { swipeDown() }
+        compose.onNodeWithTag("chat-list").performRotaryScrollInput {
+            repeat(10) {
+                rotateToScrollVertically(-48f)
+                advanceEventTime(16)
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         val before = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
             .config[SemanticsProperties.VerticalScrollAxisRange].value()

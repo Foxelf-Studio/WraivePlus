@@ -37,8 +37,19 @@ object UpdateInstaller {
     ) = withContext(Dispatchers.IO) {
         val url = release.apkUrl ?: error("该来源没有提供安装包")
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
-        directory.listFiles()?.forEach { it.delete() }
         val target = File(directory, "wraive-${safeName(release.version)}.apk")
+        directory.listFiles()?.filter { it != target }?.forEach { it.delete() }
+
+        // The installer permission screen returns to the app. Reuse the already verified
+        // archive instead of downloading the same release again.
+        if (target.isFile && target.length() >= MIN_APK_BYTES) {
+            val cached = runCatching { verify(context, target) }.isSuccess
+            if (cached) {
+                withContext(Dispatchers.Main) { launchInstaller(context, target) }
+                return@withContext
+            }
+            target.delete()
+        }
 
         val http = client.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
