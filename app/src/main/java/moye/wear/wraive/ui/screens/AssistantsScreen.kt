@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,8 +55,14 @@ fun AssistantsScreen(
     autoOpenSetup: Boolean,
     onAutoOpenSetupHandled: () -> Unit
 ) {
-    var editing by remember { mutableStateOf<AssistantProfile?>(null) }
-    var showNew by remember { mutableStateOf(false) }
+    var editorVisible by remember { mutableStateOf(false) }
+    var editorOriginal by remember { mutableStateOf<AssistantProfile?>(null) }
+    var editorRevision by remember { mutableIntStateOf(0) }
+    fun openEditor(assistant: AssistantProfile?) {
+        editorOriginal = assistant
+        editorRevision++
+        editorVisible = true
+    }
     LaunchedEffect(autoOpenSetup, assistants, providers, models) {
         if (!autoOpenSetup) return@LaunchedEffect
         val enabledProviderIds = providers
@@ -64,15 +71,14 @@ fun AssistantsScreen(
         if (models.none { it.enabled && it.providerId in enabledProviderIds }) {
             return@LaunchedEffect
         }
-        editing = assistants.firstOrNull { it.model == null }
-        showNew = editing == null
+        openEditor(assistants.firstOrNull { it.model == null })
         onAutoOpenSetupHandled()
     }
     WearListScreen("助手") {
         item {
             WearActionButton(
                 "创建助手",
-                { showNew = true },
+                { openEditor(null) },
                 icon = Icons.Default.Add,
                 primary = true
             )
@@ -86,38 +92,34 @@ fun AssistantsScreen(
                     label = assistant.name,
                     secondary = model?.displayName ?: "尚未选择模型",
                     icon = Icons.Default.AutoAwesome,
-                    onClick = { editing = assistant }
+                    onClick = { openEditor(assistant) }
                 )
             }
         }
     }
     AssistantEditorDialog(
-        visible = showNew || editing != null,
-        original = editing,
+        visible = editorVisible,
+        original = editorOriginal,
+        editorRevision = editorRevision,
         providers = providers,
         models = models,
         searchProviders = searchProviders,
         mcpServers = mcpServers,
         worldBookEntries = worldBookEntries,
         gson = gson,
-        onDismiss = {
-            showNew = false
-            editing = null
-        },
+        onDismiss = { editorVisible = false },
         onSave = {
             onSave(it)
-            showNew = false
-            editing = null
+            editorVisible = false
         },
-        onDelete = editing?.let { assistant ->
+        onDelete = editorOriginal?.let { assistant ->
             {
                 onDelete(assistant)
-                editing = null
+                editorVisible = false
             }
         },
         onOpenProviders = {
-            showNew = false
-            editing = null
+            editorVisible = false
             onOpenProviders()
         }
     )
@@ -127,6 +129,7 @@ fun AssistantsScreen(
 private fun AssistantEditorDialog(
     visible: Boolean,
     original: AssistantProfile?,
+    editorRevision: Int,
     providers: List<ProviderConfig>,
     models: List<ModelConfig>,
     searchProviders: List<SearchProviderConfig>,
@@ -138,68 +141,67 @@ private fun AssistantEditorDialog(
     onDelete: (() -> Unit)?,
     onOpenProviders: () -> Unit
 ) {
-    if (!visible) return
     val readyProviders = providers.filter(ProviderConfig::enabled)
     val readyProviderIds = readyProviders.mapTo(mutableSetOf(), ProviderConfig::id)
     val readyModels = models.filter { it.enabled && it.providerId in readyProviderIds }
     val suggestedModel = readyModels.singleOrNull()?.let {
         ModelRef(providerId = it.providerId, modelId = it.id)
     }
-    var name by remember(original?.id, visible) { mutableStateOf(original?.name.orEmpty()) }
-    var description by remember(original?.id, visible) {
+    var name by remember(editorRevision) { mutableStateOf(original?.name.orEmpty()) }
+    var description by remember(editorRevision) {
         mutableStateOf(original?.description.orEmpty())
     }
-    var systemPrompt by remember(original?.id, visible) {
+    var systemPrompt by remember(editorRevision) {
         mutableStateOf(original?.systemPrompt.orEmpty())
     }
-    var model by remember(original?.id, visible, suggestedModel) {
+    var model by remember(editorRevision, suggestedModel) {
         mutableStateOf(original?.model ?: suggestedModel)
     }
-    var temperature by remember(original?.id, visible) {
+    var temperature by remember(editorRevision) {
         mutableStateOf((original?.temperature ?: 0.7).toString())
     }
-    var reasoning by remember(original?.id, visible) {
+    var reasoning by remember(editorRevision) {
         mutableStateOf(original?.reasoningEnabled ?: false)
     }
-    var reasoningEffort by remember(original?.id, visible) {
+    var reasoningEffort by remember(editorRevision) {
         mutableStateOf(original?.reasoningEffort ?: ReasoningEffort.HIGH)
     }
-    var webSearch by remember(original?.id, visible) {
+    var webSearch by remember(editorRevision) {
         mutableStateOf(original?.webSearchEnabled ?: false)
     }
-    var memory by remember(original?.id, visible) {
+    var memory by remember(editorRevision) {
         mutableStateOf(original?.memoryEnabled ?: true)
     }
-    var autoMemory by remember(original?.id, visible) {
+    var autoMemory by remember(editorRevision) {
         mutableStateOf(original?.autoMemoryExtraction ?: false)
     }
-    var searchProviderId by remember(original?.id, visible) {
+    var searchProviderId by remember(editorRevision) {
         mutableStateOf(original?.searchProviderId)
     }
-    var mcpIds by remember(original?.id, visible) {
+    var mcpIds by remember(editorRevision) {
         mutableStateOf(original?.mcpServerIds ?: emptySet())
     }
-    var bookIds by remember(original?.id, visible) {
+    var bookIds by remember(editorRevision) {
         mutableStateOf(original?.worldBookIds ?: emptySet())
     }
-    var imageSize by remember(original?.id, visible) {
+    var imageSize by remember(editorRevision) {
         mutableStateOf(original?.imageSize ?: "1024x1024")
     }
-    var imageQuality by remember(original?.id, visible) {
+    var imageQuality by remember(editorRevision) {
         mutableStateOf(original?.imageQuality ?: "auto")
     }
-    var imageCount by remember(original?.id, visible) {
+    var imageCount by remember(editorRevision) {
         mutableStateOf((original?.imageCount ?: 1).toString())
     }
-    var headers by remember(original?.id, visible) {
+    var headers by remember(editorRevision) {
         mutableStateOf(gson.toJson(original?.customHeaders ?: emptyMap<String, String>()))
     }
-    var customBody by remember(original?.id, visible) {
+    var customBody by remember(editorRevision) {
         mutableStateOf(gson.toJson(original?.customBody ?: emptyMap<String, Any?>()))
     }
-    var showAdvanced by remember(original?.id, visible) { mutableStateOf(false) }
-    var error by remember(original?.id, visible) { mutableStateOf<String?>(null) }
-    var confirmingDelete by remember(original?.id, visible) { mutableStateOf(false) }
+    var showAdvanced by remember(editorRevision) { mutableStateOf(false) }
+    var error by remember(editorRevision) { mutableStateOf<String?>(null) }
+    var confirmingDelete by remember(editorRevision) { mutableStateOf(false) }
     val selectedModel = model?.let { selected ->
         readyModels.firstOrNull {
             it.providerId == selected.providerId && it.id == selected.modelId

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,9 +168,19 @@ fun ChatScreen(
     draftStore: DraftStore,
     assistantName: String = "",
     hasOlderMessages: Boolean = false,
-    onLoadOlderMessages: () -> Unit = {}
+    onLoadOlderMessages: () -> Unit = {},
+    listState: LazyListState? = null,
+    scrollAnchor: Pair<Int, Int>? = null
 ) {
-    val state = rememberLazyListState()
+    val state = listState ?: rememberLazyListState()
+    LaunchedEffect(messages.isNotEmpty(), scrollAnchor) {
+        if (messages.isNotEmpty() && scrollAnchor != null) {
+            val (index, offset) = scrollAnchor
+            if (index > 0 || offset > 0) {
+                state.scrollToItem(index, offset)
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
@@ -245,11 +256,17 @@ fun ChatScreen(
             }
         }
     }
-    LaunchedEffect(state) {
-        snapshotFlow { state.isScrollInProgress to state.canScrollForward }
-            .collect { (scrolling, canScrollForward) ->
-                if (!scrolling && !canScrollForward) followLatest = true
+    LaunchedEffect(state, messages.isEmpty()) {
+        snapshotFlow {
+            Triple(messages.isNotEmpty(), state.isScrollInProgress, state.canScrollForward)
+        }.collect { (loaded, scrolling, canScrollForward) ->
+            // The returning screen starts with an empty list while the database emits.
+            // Treating that transient state as "at the bottom" used to re-enable
+            // followLatest and snap back to the newest message.
+            if (loaded && !scrolling && !canScrollForward && state.layoutInfo.totalItemsCount > 0) {
+                followLatest = true
             }
+        }
     }
     // Follow measured growth instead of restarting an animation for every token.
     LaunchedEffect(bottomIndex, lastMessageLayoutRevision, followLatest, state.isScrollInProgress) {

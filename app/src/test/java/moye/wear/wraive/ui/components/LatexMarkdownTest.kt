@@ -61,6 +61,19 @@ class LatexMarkdownTest {
     }
 
     @Test
+    fun normalizesFractionAliasesAndLetterSubscripts() {
+        assertEquals(
+            "${'$'}${'$'}\\frac{a}{b}${'$'}${'$'}",
+            normalizeLatexDelimiters("\\(\\dfrac{a}{b}\\)")
+        )
+        assertEquals(
+            "Eₚ = mgh；Eₖ = ½mv²",
+            normalizeLatexDelimiters("E_p = mgh；E_k = ½mv²")
+        )
+        assertEquals("Eₚ = mgh", renderTableCell("E_p = mgh"))
+    }
+
+    @Test
     fun keepsPureMathFormulasForLatexRendering() {
         assertEquals(
             "${'$'}${'$'}H_2CO_3 \\rightarrow CO_2 + H_2O${'$'}${'$'}",
