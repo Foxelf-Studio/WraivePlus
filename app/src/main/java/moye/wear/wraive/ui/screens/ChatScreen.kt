@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,7 +165,9 @@ fun ChatScreen(
     onStop: () -> Unit,
     onMessageActions: (ChatMessage) -> Unit,
     draftStore: DraftStore,
-    assistantName: String = ""
+    assistantName: String = "",
+    hasOlderMessages: Boolean = false,
+    onLoadOlderMessages: () -> Unit = {}
 ) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -190,7 +193,8 @@ fun ChatScreen(
     val chatItems = remember(messages, expandedReasoningIds, showReasoning) {
         chatMessageItems(messages, expandedReasoningIds, showReasoning)
     }
-    val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1
+    val loadOlderOffset = if (hasOlderMessages) 1 else 0
+    val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1 + loadOlderOffset
     var showInput by remember { mutableStateOf(false) }
     val draft = remember(conversation.id) {
         val stored = if (conversation.temporary) ChatDraft() else draftStore.load(conversation.id)
@@ -250,7 +254,10 @@ fun ChatScreen(
     // Follow measured growth instead of restarting an animation for every token.
     LaunchedEffect(bottomIndex, lastMessageLayoutRevision, followLatest, state.isScrollInProgress) {
         if (followLatest && messages.isNotEmpty() && !state.isScrollInProgress) {
-            state.requestScrollToItem(bottomIndex)
+            val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            if (lastVisible == null || lastVisible < bottomIndex) {
+                state.requestScrollToItem(bottomIndex)
+            }
         }
     }
     Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)) {
@@ -308,6 +315,11 @@ fun ChatScreen(
                         )
                     }
                 }
+                if (hasOlderMessages) {
+                    item(key = "load-older") {
+                        WearActionButton("加载更早消息", onLoadOlderMessages)
+                    }
+                }
                 if (messages.isEmpty()) {
                     item(key = "chat-empty") {
                         Box(
@@ -354,7 +366,9 @@ fun ChatScreen(
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
         // scrolls back to the newest message; holding it for 0.5s opens the input
         // sheet.
-        val jumpVisible = !followLatest && !state.isScrollInProgress
+        val jumpVisible by remember(state, followLatest) {
+            derivedStateOf { !followLatest && !state.isScrollInProgress }
+        }
         val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
         val jumpScale by animateFloatAsState(if (jumpVisible) 1f else 0.72f, tween(140), label = "jump-scale")
         if (jumpAlpha > 0.02f) {

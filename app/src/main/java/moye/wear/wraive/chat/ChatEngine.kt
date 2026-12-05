@@ -56,12 +56,13 @@ class ChatEngine(
     private val _generatingConversationIds = MutableStateFlow<Set<String>>(emptySet())
     val generatingConversationIds: StateFlow<Set<String>> = _generatingConversationIds
 
-    fun observeMessages(conversationId: String): Flow<List<ChatMessage>> = combine(
-        repository.observeMessages(conversationId),
+    fun observeMessages(conversationId: String, limit: Int? = null): Flow<List<ChatMessage>> = combine(
+        repository.observeMessages(conversationId, limit),
         _temporaryMessages,
         _activeMessages
     ) { stored, temporary, active ->
-        val base = temporary[conversationId] ?: stored
+        val source = temporary[conversationId] ?: stored
+        val base = limit?.let { source.takeLast(it) } ?: source
         val current = active[conversationId] ?: return@combine base
         base.filterNot { it.id == current.id } + current
     }

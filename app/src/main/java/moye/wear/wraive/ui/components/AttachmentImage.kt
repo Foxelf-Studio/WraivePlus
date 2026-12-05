@@ -1,7 +1,10 @@
 package moye.wear.wraive.ui.components
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.util.Base64
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -21,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -54,6 +58,10 @@ internal fun AttachmentImage(
         )
         return
     }
+    val context = LocalContext.current
+    val maxDecodeDimension = remember(context) {
+        if (context.isConstrainedDevice()) CONSTRAINED_DECODE_DIMENSION else DECODE_DIMENSION
+    }
     val cacheKey = attachment.id.ifBlank { uri.hashCode().toString() }
     var state by remember(cacheKey) {
         mutableStateOf<ImageState>(
@@ -62,7 +70,7 @@ internal fun AttachmentImage(
     }
     LaunchedEffect(cacheKey) {
         if (state is ImageState.Loading) {
-            val decoded = withContext(DecodeDispatcher) { decodeDataUriImage(uri) }
+            val decoded = withContext(DecodeDispatcher) { decodeDataUriImage(uri, maxDecodeDimension) }
             if (decoded != null) AttachmentImageCache.put(cacheKey, decoded)
             state = if (decoded != null) ImageState.Ready(decoded) else ImageState.Failed
         }
@@ -104,14 +112,14 @@ private sealed interface ImageState {
     data class Ready(val bitmap: ImageBitmap) : ImageState
 }
 
-private fun decodeDataUriImage(uri: String): ImageBitmap? = runCatching {
+private fun decodeDataUriImage(uri: String, maxDimension: Int): ImageBitmap? = runCatching {
     val comma = uri.indexOf(',')
     require(comma > 0) { "无效的图片数据" }
     val bytes = Base64.decode(uri.substring(comma + 1), Base64.DEFAULT)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / sample > MAX_DECODE_DIMENSION) {
+    while (max(bounds.outWidth, bounds.outHeight) / sample > maxDimension) {
         sample *= 2
     }
     val options = BitmapFactory.Options().apply {
@@ -135,6 +143,12 @@ private object AttachmentImageCache {
 
 private val DecodeDispatcher = Dispatchers.IO.limitedParallelism(2)
 
+private fun Context.isConstrainedDevice(): Boolean {
+    val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    return manager.isLowRamDevice || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+}
+
 private const val DATA_URI_PREFIX = "data:image/"
-private const val MAX_DECODE_DIMENSION = 1024
-private const val CACHE_BYTES = 16 * 1024 * 1024
+private const val DECODE_DIMENSION = 768
+private const val CONSTRAINED_DECODE_DIMENSION = 512
+private const val CACHE_BYTES = 8 * 1024 * 1024

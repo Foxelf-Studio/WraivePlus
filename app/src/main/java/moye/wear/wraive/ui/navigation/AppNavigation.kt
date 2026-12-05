@@ -13,10 +13,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -349,8 +351,11 @@ fun AppNavigation(graph: AppGraph) {
                             }
                         }
                     }
-                    val messageFlow = remember(graph.chatEngine, conversation.id) {
-                        graph.chatEngine.observeMessages(conversation.id)
+                    var messageLimit by rememberSaveable(conversation.id) {
+                        mutableIntStateOf(INITIAL_MESSAGE_LIMIT)
+                    }
+                    val messageFlow = remember(graph.chatEngine, conversation.id, messageLimit) {
+                        graph.chatEngine.observeMessages(conversation.id, messageLimit)
                     }
                     val messages by messageFlow
                         .collectAsState(initial = emptyList())
@@ -393,7 +398,9 @@ fun AppNavigation(graph: AppGraph) {
                             selectedMessage = message
                             navController.navigate("${Routes.MESSAGE_ACTIONS}/${conversation.id}")
                         },
-                        draftStore = graph.draftStore
+                        draftStore = graph.draftStore,
+                        hasOlderMessages = messages.size >= messageLimit,
+                        onLoadOlderMessages = { messageLimit += MESSAGE_PAGE_SIZE }
                     )
                 }
             }
@@ -719,6 +726,9 @@ fun AppNavigation(graph: AppGraph) {
         }
     }
 }
+
+private const val INITIAL_MESSAGE_LIMIT = 40
+private const val MESSAGE_PAGE_SIZE = 40
 
 private object Routes {
     const val HOME = "home"

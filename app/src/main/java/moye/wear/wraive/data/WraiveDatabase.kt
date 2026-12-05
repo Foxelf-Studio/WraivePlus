@@ -56,12 +56,26 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
         )
     }
 
-    fun query(kind: String, parentId: String? = null): List<String> {
+    fun query(
+        kind: String,
+        parentId: String? = null,
+        limit: Int? = null,
+        newestFirst: Boolean = false
+    ): List<String> {
+        require(limit == null || limit > 0) { "limit must be positive" }
         val selection = if (parentId == null) "kind = ?" else "kind = ? AND parent_id = ?"
-        val args = if (parentId == null) arrayOf(kind) else arrayOf(kind, parentId)
-        val order = if (kind == KIND_MESSAGE) "updated_at ASC" else "sort_order ASC, updated_at DESC"
+        val order = when {
+            newestFirst -> "updated_at DESC, id DESC"
+            kind == KIND_MESSAGE -> "updated_at ASC, id ASC"
+            else -> "sort_order ASC, updated_at DESC"
+        }
+        val args = buildList {
+            add(kind)
+            if (parentId != null) add(parentId)
+            if (limit != null) add(limit.toString())
+        }.toTypedArray()
         val db = readableDatabase
-        return db.query(
+        val rows = db.query(
             "entities",
             // Keep oversized JSON out of CursorWindow, including rows written by older versions.
             arrayOf("id", "CASE WHEN length(payload) <= $INLINE_PAYLOAD_LIMIT THEN payload END"),
@@ -69,7 +83,7 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
             args,
             null,
             null,
-            order
+            if (limit == null) order else "$order LIMIT ?"
         ).use { cursor ->
             db.compileStatement("SELECT payload FROM entities WHERE kind = ? AND id = ?").use { statement ->
                 statement.bindString(1, kind)
@@ -86,6 +100,7 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
                 }
             }
         }
+        return if (newestFirst) rows.asReversed() else rows
     }
 
     fun delete(kind: String, id: String) {

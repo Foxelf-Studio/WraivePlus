@@ -53,6 +53,13 @@ class WraiveDatabaseTest {
                 val restored = database.query(WraiveDatabase.KIND_MESSAGE, message.conversationId)
                     .map { gson.fromJson(it, ChatMessage::class.java) }
                 assertEquals(expected, restored)
+                val latest = database.query(
+                    WraiveDatabase.KIND_MESSAGE,
+                    message.conversationId,
+                    limit = 2,
+                    newestFirst = true
+                ).map { gson.fromJson(it, ChatMessage::class.java) }
+                assertEquals(listOf(message, after), latest)
                 database.deleteChildren(WraiveDatabase.KIND_MESSAGE, message.conversationId)
                 assertEquals(emptyList<String>(), database.query(WraiveDatabase.KIND_MESSAGE))
             }
