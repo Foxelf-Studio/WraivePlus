@@ -22,7 +22,8 @@ class MainActivity : ComponentActivity() {
                 customFontPath = preferences.customFontPath,
                 localeTag = preferences.localeTag,
                 themeMode = preferences.themeMode,
-                displayScale = preferences.displayScale
+                displayScale = preferences.displayScale,
+                hapticsEnabled = preferences.hapticsEnabled
             ) {
                 AppScaffold { AppNavigation(graph) }
             }

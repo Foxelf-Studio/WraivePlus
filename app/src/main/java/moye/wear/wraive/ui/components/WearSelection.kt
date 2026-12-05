@@ -24,7 +24,7 @@ fun WearCheckboxButton(label: String, checked: Boolean, onCheckedChange: (Boolea
     CheckboxButton(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).hapticTap(),
         label = { Text(tr(label), style = MaterialTheme.typography.labelMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis) }
     )
@@ -42,7 +42,7 @@ fun WearSelectionButton(
         selected = selected,
         onSelect = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).hapticTap(enabled),
         label = {
             Text(tr(label), style = MaterialTheme.typography.labelMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -79,7 +79,9 @@ fun <T> WearSelectionDialog(
 ) {
     Dialog(visible = visible, onDismissRequest = onDismiss) {
         WearListScreen(title, modifier = Modifier.selectableGroup(), edgeButton = {
-            EdgeButton(onClick = onDismiss) { Text(tr("取消")) }
+            EdgeButton(onClick = onDismiss, modifier = Modifier.hapticTap()) {
+                Text(tr("取消"))
+            }
         }) {
             options.forEachIndexed { index, option ->
                 item(key = "option-$index") {

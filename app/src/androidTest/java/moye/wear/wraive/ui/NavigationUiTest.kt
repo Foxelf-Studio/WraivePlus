@@ -167,10 +167,13 @@ class NavigationUiTest {
                     CompositionLocalProvider(LocalWearBackAction provides { navigationBackCalls++ }) {
                         MainMenuScreen(
                             onNewConversation = {},
+                            onQuickAsk = {},
                             newConversationHint = null,
                             onOpenArchive = {},
                             onOpenAssistants = {},
                             onOpenSettings = {},
+                            onOpenGlobalSearch = {},
+                            onOpenTranslate = {},
                             balanceProviderName = provider.name,
                             balanceState = BalanceState.Amount("¥ 12.34", provider.name),
                             onRefreshBalance = {},

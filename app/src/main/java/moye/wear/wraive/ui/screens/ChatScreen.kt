@@ -20,6 +20,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +64,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -87,6 +91,7 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
+import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonDefaults
@@ -115,6 +120,7 @@ import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
 import moye.wear.wraive.ui.components.WearNoticeDialog
+import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.components.WraiveTimeText
 import moye.wear.wraive.ui.navigation.SwipeBackGuard
 import moye.wear.wraive.ui.components.WearImagePickerOverlay
@@ -170,7 +176,8 @@ fun ChatScreen(
     hasOlderMessages: Boolean = false,
     onLoadOlderMessages: () -> Unit = {},
     listState: LazyListState? = null,
-    scrollAnchor: Pair<Int, Int>? = null
+    scrollAnchor: Pair<Int, Int>? = null,
+    minimalInputButtons: Boolean = false
 ) {
     val state = listState ?: rememberLazyListState()
     LaunchedEffect(messages.isNotEmpty(), scrollAnchor) {
@@ -277,35 +284,45 @@ fun ChatScreen(
             }
         }
     }
+    // followLatest stays true while streamed content grows, so the stop button cannot
+    // flicker with transient canScrollForward changes. It only leaves the bottom edge
+    // after the user actually scrolls away.
+    val controlsAway by remember(state, followLatest) {
+        derivedStateOf { !followLatest && state.canScrollForward }
+    }
     Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)) {
         ScreenScaffold(
             modifier = Modifier.fillMaxSize(),
             scrollState = state,
             timeText = { WraiveTimeText() },
             edgeButton = {
-                val size = EdgeButtonSize.ExtraSmall
-                EdgeButton(
-                    onClick = if (generating) onStop else ({ showInput = true }),
-                    modifier = Modifier.fillMaxWidth(),
-                    buttonSize = size,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (generating) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        contentColor = if (generating) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimary
-                        }
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
-                        contentDescription = tr(if (generating) "停止" else "输入"),
-                        modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
-                    )
+                // The send/edit control stays put; only the streaming stop control leaves
+                // when the user scrolls away from the newest message.
+                if (!(generating && controlsAway)) {
+                    val size = EdgeButtonSize.ExtraSmall
+                    EdgeButton(
+                        onClick = if (generating) onStop else ({ showInput = true }),
+                        modifier = Modifier.fillMaxWidth().hapticTap(generating),
+                        buttonSize = size,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (generating) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            contentColor = if (generating) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            }
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
+                            contentDescription = tr(if (generating) "停止" else "输入"),
+                            modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
+                        )
+                    }
                 }
             }
         ) { contentPadding ->
@@ -383,15 +400,13 @@ fun ChatScreen(
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
         // scrolls back to the newest message; holding it for 0.5s opens the input
         // sheet.
-        val jumpVisible by remember(state, followLatest) {
-            derivedStateOf { !followLatest && !state.isScrollInProgress }
-        }
+        val jumpVisible = controlsAway
         val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
         val jumpScale by animateFloatAsState(if (jumpVisible) 1f else 0.72f, tween(140), label = "jump-scale")
         if (jumpAlpha > 0.02f) {
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = if (generating) 56.dp else 12.dp)
+                    .padding(bottom = 12.dp)
                     .requiredSize(25.dp)
                     .graphicsLayer {
                         alpha = jumpAlpha
@@ -473,6 +488,7 @@ fun ChatScreen(
         quickPhrases = quickPhrases.filter {
             it.assistantId == null || it.assistantId == conversation.assistantId
         },
+        minimalButtons = minimalInputButtons,
         readAttachment = readAttachment,
         transcriptionConfig = transcriptionConfig,
         startRecording = startRecording,
@@ -502,6 +518,7 @@ private fun ChatInputDialog(
     draft: ComposerDraftState,
     restoringDraft: Boolean,
     quickPhrases: List<QuickPhrase>,
+    minimalButtons: Boolean,
     readAttachment: suspend (Uri) -> List<Attachment>,
     transcriptionConfig: TranscriptionConfig,
     startRecording: (TranscriptionConfig) -> Unit,
@@ -615,6 +632,49 @@ private fun ChatInputDialog(
             onSend(draft.text.trim(), draft.attachments)
         }
     }
+    val requestVoiceInput: () -> Unit = {
+        if (transcriptionConfig.engine == TranscriptionEngine.SYSTEM) {
+            val available = runCatching {
+                SpeechRecognizer.isRecognitionAvailable(context)
+            }.getOrDefault(false)
+            if (!available) {
+                voiceError = "设备没有可用的系统语音识别服务，请在设置中改用其他转写引擎"
+            } else {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE,
+                        transcriptionConfig.languageCode
+                    )
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
+                }
+                runCatching { voiceLauncher.launch(intent) }
+                    .onFailure {
+                        voiceError = "无法启动系统语音识别，请在设置中改用其他转写引擎"
+                    }
+            }
+        } else if (recording) {
+            recording = false
+            transcribing = true
+            scope.launch {
+                runCatching { stopAndTranscribe(transcriptionConfig) }
+                    .onSuccess { recognized ->
+                        draft.text = listOf(draft.text, recognized)
+                            .filter(String::isNotBlank)
+                            .joinToString(" ")
+                    }
+                    .onFailure {
+                        voiceError = it.message ?: "转写失败，请重试"
+                    }
+                transcribing = false
+            }
+        } else {
+            recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
     Dialog(
         visible = visible,
         onDismissRequest = {
@@ -643,7 +703,7 @@ private fun ChatInputDialog(
                         EdgeButton(
                             onClick = submit,
                             enabled = canSend,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().hapticTap(canSend),
                             buttonSize = size
                         ) {
                             Icon(
@@ -655,7 +715,7 @@ private fun ChatInputDialog(
                     }
                 ) { contentPadding ->
                     TransformingLazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag("composer-list"),
                         state = listState,
                         contentPadding = contentPadding,
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -687,100 +747,120 @@ private fun ChatInputDialog(
                                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                                 )
                             }
-                            item {
-                                WearActionButton(
-                                    label = when {
-                                        transcribing -> "正在转写…"
-                                        recording -> tr("停止并转写") + " · " +
-                                            tr("已录音%d秒").format(recordedSeconds)
-                                        else -> "语音输入"
-                                    },
-                                    secondary = when (transcriptionConfig.engine) {
-                                        TranscriptionEngine.SYSTEM -> "系统识别"
-                                        TranscriptionEngine.OPENAI -> "OpenAI 兼容"
-                                        TranscriptionEngine.GOOGLE -> "Google Cloud"
-                                        TranscriptionEngine.DEEPSEEK -> "DeepSeek ASR"
-                                    },
-                                    icon = Icons.Default.Mic,
-                                    onClick = {
-                                        if (transcriptionConfig.engine == TranscriptionEngine.SYSTEM) {
-                                            val available = runCatching {
-                                                SpeechRecognizer.isRecognitionAvailable(context)
-                                            }.getOrDefault(false)
-                                            if (!available) {
-                                                voiceError =
-                                                    "设备没有可用的系统语音识别服务，请在设置中改用其他转写引擎"
-                                            } else {
-                                                val intent =
-                                                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                                        putExtra(
-                                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                                        )
-                                                        putExtra(
-                                                            RecognizerIntent.EXTRA_LANGUAGE,
-                                                            transcriptionConfig.languageCode
-                                                        )
-                                                        putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
-                                                    }
-                                                runCatching { voiceLauncher.launch(intent) }
-                                                    .onFailure {
-                                                        voiceError =
-                                                            "无法启动系统语音识别，请在设置中改用其他转写引擎"
-                                                    }
-                                            }
-                                        } else if (recording) {
-                                            recording = false
-                                            transcribing = true
-                                            scope.launch {
-                                                runCatching { stopAndTranscribe(transcriptionConfig) }
-                                                    .onSuccess { recognized ->
-                                                        draft.text = listOf(draft.text, recognized)
-                                                            .filter(String::isNotBlank)
-                                                            .joinToString(" ")
-                                                    }
-                                                    .onFailure {
-                                                        voiceError = it.message ?: "转写失败，请重试"
-                                                    }
-                                                transcribing = false
-                                            }
-                                        } else {
-                                            recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                            if (minimalButtons) {
+                                item {
+                                    val actions = buildList {
+                                        add(
+                                            ComposerAction(
+                                                icon = if (recording) Icons.Default.Stop
+                                                else Icons.Default.Mic,
+                                                label = if (recording) "停止并转写" else "语音输入",
+                                                enabled = !transcribing && !readingAttachments,
+                                                onClick = requestVoiceInput
+                                            )
+                                        )
+                                        if (hasCamera) {
+                                            add(
+                                                ComposerAction(
+                                                    icon = Icons.Default.PhotoCamera,
+                                                    label = "拍照",
+                                                    enabled = !inputBusy,
+                                                    onClick = { camera.launch() }
+                                                )
+                                            )
                                         }
-                                    },
-                                    enabled = !transcribing && !readingAttachments
-                                )
-                            }
-                            if (hasCamera) {
+                                        add(
+                                            ComposerAction(
+                                                icon = Icons.Default.AddPhotoAlternate,
+                                                label = "相册",
+                                                enabled = !inputBusy,
+                                                onClick = { imagePicker.launch() }
+                                            )
+                                        )
+                                        add(
+                                            ComposerAction(
+                                                icon = Icons.Default.AttachFile,
+                                                label = "附件",
+                                                enabled = !inputBusy,
+                                                onClick = {
+                                                    attachmentLauncher.launch(arrayOf("*/*"))
+                                                }
+                                            )
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        actions.chunked(2).forEach { rowActions ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                rowActions.forEach { action ->
+                                                    ComposerIconButton(
+                                                        action = action,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (rowActions.size == 1) {
+                                                    Spacer(Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
                                 item {
                                     WearActionButton(
-                                        label = "拍照",
-                                        secondary = "调用系统相机",
-                                        icon = Icons.Default.PhotoCamera,
-                                        onClick = { camera.launch() },
+                                        label = when {
+                                            transcribing -> "正在转写…"
+                                            recording -> tr("停止并转写") + " · " +
+                                                tr("已录音%d秒").format(recordedSeconds)
+                                            else -> "语音输入"
+                                        },
+                                        secondary = when (transcriptionConfig.engine) {
+                                            TranscriptionEngine.SYSTEM -> "系统识别"
+                                            TranscriptionEngine.OPENAI -> "OpenAI 兼容"
+                                            TranscriptionEngine.GOOGLE -> "Google Cloud"
+                                            TranscriptionEngine.DEEPSEEK -> "DeepSeek ASR"
+                                        },
+                                        icon = Icons.Default.Mic,
+                                        onClick = requestVoiceInput,
+                                        enabled = !transcribing && !readingAttachments
+                                    )
+                                }
+                                if (hasCamera) {
+                                    item {
+                                        WearActionButton(
+                                            label = "拍照",
+                                            secondary = "调用系统相机",
+                                            icon = Icons.Default.PhotoCamera,
+                                            onClick = { camera.launch() },
+                                            enabled = !inputBusy
+                                        )
+                                    }
+                                }
+                                item {
+                                    WearActionButton(
+                                        label = if (restoringDraft) "正在恢复草稿…" else "上传图片",
+                                        secondary = "从相册选择",
+                                        icon = Icons.Default.AddPhotoAlternate,
+                                        onClick = { imagePicker.launch() },
                                         enabled = !inputBusy
                                     )
                                 }
-                            }
-                            item {
-                                WearActionButton(
-                                    label = if (restoringDraft) "正在恢复草稿…" else "上传图片",
-                                    secondary = "从相册选择",
-                                    icon = Icons.Default.AddPhotoAlternate,
-                                    onClick = { imagePicker.launch() },
-                                    enabled = !inputBusy
-                                )
-                            }
-                            item {
-                                WearActionButton(
-                                    label = if (readingAttachments) "正在读取附件…" else "添加附件",
-                                    secondary = if (draft.attachments.isEmpty()) null else {
-                                        draft.attachments.joinToString { it.name }
-                                    },
-                                    icon = Icons.Default.AttachFile,
-                                    onClick = { attachmentLauncher.launch(arrayOf("*/*")) },
-                                    enabled = !inputBusy
-                                )
+                                item {
+                                    WearActionButton(
+                                        label = if (readingAttachments) "正在读取附件…" else "添加附件",
+                                        secondary = if (draft.attachments.isEmpty()) null else {
+                                            draft.attachments.joinToString { it.name }
+                                        },
+                                        icon = Icons.Default.AttachFile,
+                                        onClick = { attachmentLauncher.launch(arrayOf("*/*")) },
+                                        enabled = !inputBusy
+                                    )
+                                }
                             }
                             if (draft.attachments.isNotEmpty()) {
                                 item {
@@ -842,6 +922,36 @@ private fun ChatInputDialog(
             title = "语音输入",
             message = message,
             onDismiss = { voiceError = null }
+        )
+    }
+}
+
+private data class ComposerAction(
+    val icon: ImageVector,
+    val label: String,
+    val enabled: Boolean,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun ComposerIconButton(
+    action: ComposerAction,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = action.onClick,
+        enabled = action.enabled,
+        modifier = modifier.height(52.dp).hapticTap(action.enabled),
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.primary
+        )
+    ) {
+        Icon(
+            imageVector = action.icon,
+            contentDescription = tr(action.label),
+            modifier = Modifier.size(24.dp)
         )
     }
 }

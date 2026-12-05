@@ -94,6 +94,8 @@ data class AppPreferences(
     val displayScale: Float = 1f,
     /** Focus the composer and show the keyboard as soon as the input sheet opens. */
     val autoFocusInput: Boolean = true,
+    /** Compact icon-only voice/camera/gallery/attachment controls in the composer. */
+    val inputButtonsMinimal: Boolean = false,
     /** Empty means "follow the assistant"; otherwise pins the balance card to a provider. */
     val balanceProviderId: String = "",
     /** Epoch millis of the last successful or attempted update check. */

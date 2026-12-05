@@ -211,8 +211,9 @@ fun AppNavigation(graph: AppGraph) {
     }
     var choosingAssistant by remember { mutableStateOf(false) }
     var newConversationTemporary by remember { mutableStateOf(false) }
+    var newConversationQuickAsk by remember { mutableStateOf(false) }
 
-    fun openNewConversation(assistantId: String, temporary: Boolean) {
+    fun openNewConversation(assistantId: String, temporary: Boolean, quickAsk: Boolean = false) {
         val assistant = assistants.firstOrNull { it.id == assistantId } ?: return
         if (assistant.model == null) {
             Toast.makeText(context, "请先为助手选择模型", Toast.LENGTH_SHORT).show()
@@ -220,7 +221,11 @@ fun AppNavigation(graph: AppGraph) {
             return
         }
         scope.launch {
-            val conversation = graph.chatEngine.createConversation(assistant.id, temporary)
+            val conversation = graph.chatEngine.createConversation(
+                assistant.id,
+                temporary,
+                quickAsk = quickAsk
+            )
             if (temporary) temporaryConversations[conversation.id] = conversation
             chatScrollAnchors.remove(conversation.id)
             chatListStates.remove(conversation.id)
@@ -238,13 +243,16 @@ fun AppNavigation(graph: AppGraph) {
         navController.navigate("${Routes.CHAT}/$id")
     }
 
-    fun startConversation(temporary: Boolean) {
+    fun startConversation(temporary: Boolean, quickAsk: Boolean = false) {
         when {
             readyModels.isEmpty() -> navController.navigate(Routes.PROVIDERS)
             readyAssistants.isEmpty() -> navController.navigate(Routes.ASSISTANTS)
-            readyAssistants.size == 1 -> openNewConversation(readyAssistants.first().id, temporary)
+            readyAssistants.size == 1 -> {
+                openNewConversation(readyAssistants.first().id, temporary, quickAsk)
+            }
             else -> {
                 newConversationTemporary = temporary
+                newConversationQuickAsk = quickAsk
                 choosingAssistant = true
             }
         }
@@ -277,7 +285,8 @@ fun AppNavigation(graph: AppGraph) {
                     onDelete = ::deleteConversation,
                     onMenu = { navController.navigate(Routes.MENU) },
                     onNewConversation = { startConversation(false) },
-                    newConversationHint = newConversationHint
+                    newConversationHint = newConversationHint,
+                    onSearch = { navController.navigate(Routes.GLOBAL_SEARCH) }
                 )
             }
             composable(Routes.MENU) {
@@ -285,11 +294,14 @@ fun AppNavigation(graph: AppGraph) {
                 // whenever the selected provider changes while the menu is open.
                 LaunchedEffect(balanceProvider?.id) { refreshBalance() }
                 MainMenuScreen(
-                    onNewConversation = ::startConversation,
+                    onNewConversation = { temporary -> startConversation(temporary) },
+                    onQuickAsk = { startConversation(false, quickAsk = true) },
                     newConversationHint = newConversationHint,
                     onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
                     onOpenAssistants = { navController.navigate(Routes.ASSISTANTS) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                    onOpenGlobalSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
+                    onOpenTranslate = { navController.navigate(Routes.TRANSLATE) },
                     balanceProviderName = balanceProvider?.name,
                     balanceState = balanceState,
                     onRefreshBalance = refreshBalance,
@@ -428,7 +440,8 @@ fun AppNavigation(graph: AppGraph) {
                         hasOlderMessages = messages.size >= messageLimit,
                         onLoadOlderMessages = { messageLimit += MESSAGE_PAGE_SIZE },
                         listState = listState,
-                        scrollAnchor = chatScrollAnchors[conversation.id]
+                        scrollAnchor = chatScrollAnchors[conversation.id],
+                        minimalInputButtons = preferences.inputButtonsMinimal
                     )
                 }
             }
@@ -748,14 +761,20 @@ fun AppNavigation(graph: AppGraph) {
                 selected = firstAssistant,
                 options = readyAssistants,
                 onDismiss = { choosingAssistant = false },
-                onSelect = { openNewConversation(it.id, newConversationTemporary) },
+                onSelect = {
+                    openNewConversation(
+                        it.id,
+                        newConversationTemporary,
+                        newConversationQuickAsk
+                    )
+                },
                 optionLabel = AssistantProfile::name
             )
         }
     }
 }
 
-private const val INITIAL_MESSAGE_LIMIT = 40
+private const val INITIAL_MESSAGE_LIMIT = 15
 private const val MESSAGE_PAGE_SIZE = 40
 
 private object Routes {

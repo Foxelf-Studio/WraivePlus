@@ -3,8 +3,15 @@ package moye.wear.wraive.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
@@ -31,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Icon
@@ -54,6 +62,7 @@ import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearSectionHeader
+import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.tr
 
 @Composable
@@ -66,7 +75,8 @@ fun ConversationsScreen(
     archived: Boolean = false,
     onMenu: (() -> Unit)? = null,
     onNewConversation: (() -> Unit)? = null,
-    newConversationHint: String? = null
+    newConversationHint: String? = null,
+    onSearch: (() -> Unit)? = null
 ) {
     val listState = rememberTransformingLazyColumnState()
     val scope = rememberCoroutineScope()
@@ -96,7 +106,7 @@ fun ConversationsScreen(
         scrollState = listState,
         edgeButton = onMenu?.let { openMenu ->
             {
-                EdgeButton(onClick = openMenu) {
+                EdgeButton(onClick = openMenu, modifier = Modifier.hapticTap()) {
                     Icon(Icons.Default.Menu, contentDescription = tr("打开菜单"))
                 }
             }
@@ -104,13 +114,37 @@ fun ConversationsScreen(
     ) {
         if (!archived && onNewConversation != null) {
             item(key = "new-conversation") {
-                WearActionButton(
-                    label = "新对话",
-                    onClick = onNewConversation,
-                    icon = Icons.Default.Add,
-                    primary = true,
-                    secondary = newConversationHint
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    WearActionButton(
+                        label = "新对话",
+                        onClick = onNewConversation,
+                        icon = Icons.Default.Add,
+                        primary = true,
+                        secondary = newConversationHint,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onSearch != null) {
+                        Button(
+                            onClick = onSearch,
+                            modifier = Modifier.size(52.dp).hapticTap(),
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = tr("全局搜索"),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
         if (conversations.isEmpty()) {

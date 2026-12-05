@@ -190,7 +190,7 @@ fun WearActionButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).hapticTap(enabled),
         border = if (!primary && !danger && MaterialTheme.colorScheme.isLightScheme) {
             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         } else {
