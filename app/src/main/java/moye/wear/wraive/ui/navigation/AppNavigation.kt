@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.FileProvider
@@ -175,6 +176,10 @@ fun AppNavigation(graph: AppGraph) {
         )
     }
     val temporaryConversations = remember { mutableStateMapOf<String, Conversation>() }
+    // Keep each conversation's list state above the NavHost so entering message actions
+    // cannot destroy the scroll anchor.
+    val chatListStates = remember { mutableMapOf<String, LazyListState>() }
+    val chatScrollAnchors = remember { mutableMapOf<String, Pair<Int, Int>>() }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
     var autoOpenAssistantSetup by remember { mutableStateOf(false) }
     var fetchingModelsFor by remember { mutableStateOf<String?>(null) }
@@ -217,10 +222,20 @@ fun AppNavigation(graph: AppGraph) {
         scope.launch {
             val conversation = graph.chatEngine.createConversation(assistant.id, temporary)
             if (temporary) temporaryConversations[conversation.id] = conversation
+            chatScrollAnchors.remove(conversation.id)
+            chatListStates.remove(conversation.id)
             navController.navigate("${Routes.CHAT}/${conversation.id}") {
                 popUpTo(Routes.HOME)
             }
         }
+    }
+
+    fun openConversation(id: String) {
+        // Opening from the list starts a fresh reading position at the newest message.
+        // The exceptions are the in-chat transitions handled separately below.
+        chatScrollAnchors.remove(id)
+        chatListStates.remove(id)
+        navController.navigate("${Routes.CHAT}/$id")
     }
 
     fun startConversation(temporary: Boolean) {
@@ -239,6 +254,8 @@ fun AppNavigation(graph: AppGraph) {
         scope.launch {
             graph.repository.deleteConversation(conversation.id)
             graph.draftStore.clear(conversation.id)
+            chatListStates.remove(conversation.id)
+            chatScrollAnchors.remove(conversation.id)
             if (navController.currentDestination?.route == "${Routes.CONVERSATION_ACTIONS}/{conversationId}") {
                 navController.popBackStack()
             }
@@ -255,7 +272,7 @@ fun AppNavigation(graph: AppGraph) {
                 ConversationsScreen(
                     conversations = conversations.filterNot(Conversation::archived),
                     generating = generating,
-                    onOpen = { navController.navigate("${Routes.CHAT}/${it.id}") },
+                    onOpen = { openConversation(it.id) },
                     onActions = { navController.navigate("${Routes.CONVERSATION_ACTIONS}/${it.id}") },
                     onDelete = ::deleteConversation,
                     onMenu = { navController.navigate(Routes.MENU) },
@@ -288,7 +305,7 @@ fun AppNavigation(graph: AppGraph) {
                     conversations = conversations.filter(Conversation::archived),
                     archived = true,
                     generating = generating,
-                    onOpen = { navController.navigate("${Routes.CHAT}/${it.id}") },
+                    onOpen = { openConversation(it.id) },
                     onActions = {
                         navController.navigate("${Routes.CONVERSATION_ACTIONS}/${it.id}")
                     },
@@ -351,14 +368,21 @@ fun AppNavigation(graph: AppGraph) {
                             }
                         }
                     }
+                    val listState = remember(conversation.id) {
+                        chatListStates.getOrPut(conversation.id) { LazyListState() }
+                    }
                     var messageLimit by rememberSaveable(conversation.id) {
                         mutableIntStateOf(INITIAL_MESSAGE_LIMIT)
                     }
                     val messageFlow = remember(graph.chatEngine, conversation.id, messageLimit) {
                         graph.chatEngine.observeMessages(conversation.id, messageLimit)
                     }
+                    val initialMessages = remember(conversation.id, messageLimit) {
+                        graph.chatEngine.cachedMessages(conversation.id, messageLimit)
+                            ?: emptyList()
+                    }
                     val messages by messageFlow
-                        .collectAsState(initial = emptyList())
+                        .collectAsState(initial = initialMessages)
                     val openedAt = remember(conversation.id) { System.currentTimeMillis() }
                     var autoSpokenId by remember(conversation.id) { mutableStateOf<String?>(null) }
                     LaunchedEffect(messages.lastOrNull()?.id, preferences.autoSpeakReplies) {
@@ -396,11 +420,15 @@ fun AppNavigation(graph: AppGraph) {
                         onStop = { graph.chatEngine.cancel(conversation.id) },
                         onMessageActions = { message ->
                             selectedMessage = message
+                            chatScrollAnchors[conversation.id] =
+                                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
                             navController.navigate("${Routes.MESSAGE_ACTIONS}/${conversation.id}")
                         },
                         draftStore = graph.draftStore,
                         hasOlderMessages = messages.size >= messageLimit,
-                        onLoadOlderMessages = { messageLimit += MESSAGE_PAGE_SIZE }
+                        onLoadOlderMessages = { messageLimit += MESSAGE_PAGE_SIZE },
+                        listState = listState,
+                        scrollAnchor = chatScrollAnchors[conversation.id]
                     )
                 }
             }
@@ -436,7 +464,7 @@ fun AppNavigation(graph: AppGraph) {
                                     conversation,
                                     message.id
                                 )
-                                navController.navigate("${Routes.CHAT}/${branched.id}")
+                                openConversation(branched.id)
                             }
                         },
                         onRegenerate = {
@@ -675,7 +703,7 @@ fun AppNavigation(graph: AppGraph) {
                 GlobalSearchScreen(
                     search = graph.repository::searchMessages,
                     onOpen = { hit ->
-                        navController.navigate("${Routes.CHAT}/${hit.conversation.id}")
+                        openConversation(hit.conversation.id)
                     }
                 )
             }

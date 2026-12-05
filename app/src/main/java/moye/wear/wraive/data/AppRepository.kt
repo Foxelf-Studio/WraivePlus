@@ -40,6 +40,7 @@ import moye.wear.wraive.model.availableApiKeys
 import java.time.Instant
 import java.time.ZoneId
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class AppRepository(
     context: Context,
@@ -51,6 +52,7 @@ class AppRepository(
     private val temporaryImagesDir = File(context.cacheDir, "generated_images")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val messageRevision = MutableStateFlow(0L)
+    private val messagePageCache = ConcurrentHashMap<String, CachedMessagePage>()
 
     private val _providers = MutableStateFlow<List<ProviderConfig>>(emptyList())
     val providers: StateFlow<List<ProviderConfig>> = _providers
@@ -125,15 +127,38 @@ class AppRepository(
         }
     }
 
+    fun cachedMessages(conversationId: String, limit: Int): List<ChatMessage>? =
+        messagePageCache[conversationId]
+            ?.takeIf { it.limit >= limit }
+            ?.messages
+            ?.takeLast(limit)
+
     fun observeMessages(conversationId: String, limit: Int? = null) = messageRevision.map {
-        withContext(Dispatchers.IO) {
-            load(
-                WraiveDatabase.KIND_MESSAGE,
-                ChatMessage::class.java,
-                conversationId,
-                limit = limit,
-                newestFirst = limit != null
-            )
+        if (limit == null) {
+            withContext(Dispatchers.IO) {
+                load(
+                    WraiveDatabase.KIND_MESSAGE,
+                    ChatMessage::class.java,
+                    conversationId
+                )
+            }
+        } else {
+            val cached = messagePageCache[conversationId]
+            if (cached != null && cached.limit >= limit) {
+                cached.messages.takeLast(limit)
+            } else {
+                withContext(Dispatchers.IO) {
+                    load(
+                        WraiveDatabase.KIND_MESSAGE,
+                        ChatMessage::class.java,
+                        conversationId,
+                        limit = limit,
+                        newestFirst = true
+                    ).also { messages ->
+                        messagePageCache[conversationId] = CachedMessagePage(limit, messages)
+                    }
+                }
+            }
         }
     }
 
@@ -217,6 +242,7 @@ class AppRepository(
         deleteOwnedAttachments(messages(id))
         database.deleteChildren(WraiveDatabase.KIND_MESSAGE, id)
         database.delete(WraiveDatabase.KIND_CONVERSATION, id)
+        messagePageCache.remove(id)
         messageRevision.value++
         refreshConversations()
     }
@@ -231,13 +257,18 @@ class AppRepository(
                     parentId = message.conversationId,
                     updatedAt = message.createdAt
                 )
+                updateMessageCache(message)
                 messageRevision.value++
             }
         }
 
     suspend fun deleteMessage(id: String) = withContext(Dispatchers.IO) {
-        load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java)
-            .firstOrNull { it.id == id }?.let { deleteOwnedAttachments(listOf(it)) }
+        val message = load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java)
+            .firstOrNull { it.id == id }
+        if (message != null) {
+            deleteOwnedAttachments(listOf(message))
+            removeMessageFromCache(message.conversationId, id)
+        }
         database.delete(WraiveDatabase.KIND_MESSAGE, id)
         messageRevision.value++
     }
@@ -257,6 +288,13 @@ class AppRepository(
             timestamp,
             inclusive
         )
+        messagePageCache[conversationId]?.let { cached ->
+            messagePageCache[conversationId] = cached.copy(
+                messages = cached.messages.filter {
+                    if (inclusive) it.createdAt < timestamp else it.createdAt <= timestamp
+                }
+            )
+        }
         messageRevision.value++
     }
 
@@ -478,6 +516,7 @@ class AppRepository(
 
     suspend fun restore(snapshot: RepositorySnapshot) = withContext(Dispatchers.IO) {
         deleteOwnedAttachments(load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java))
+        messagePageCache.clear()
         database.clearAll()
         snapshot.providers.forEach { provider ->
             secrets.put(
@@ -822,6 +861,35 @@ class AppRepository(
         database.put(kind, id, gson.toJson(value), parentId, sortOrder, updatedAt)
     }
 
+    private fun updateMessageCache(message: ChatMessage) {
+        val cached = messagePageCache[message.conversationId] ?: return
+        val messages = if (cached.messages.any { it.id == message.id }) {
+            cached.messages
+                .map { if (it.id == message.id) message else it }
+                .sortedWith(compareBy(ChatMessage::createdAt, ChatMessage::id))
+        } else if (
+            cached.messages.size < cached.limit ||
+            message.createdAt >= cached.messages.lastOrNull()?.createdAt.orZero()
+        ) {
+            (cached.messages + message)
+                .sortedWith(compareBy(ChatMessage::createdAt, ChatMessage::id))
+                .takeLast(cached.limit)
+        } else {
+            cached.messages
+        }
+        messagePageCache[message.conversationId] = cached.copy(messages = messages)
+    }
+
+    private fun removeMessageFromCache(conversationId: String, messageId: String) {
+        messagePageCache[conversationId]?.let { cached ->
+            messagePageCache[conversationId] = cached.copy(
+                messages = cached.messages.filterNot { it.id == messageId }
+            )
+        }
+    }
+
+    private fun Long?.orZero(): Long = this ?: 0L
+
     private fun <T> load(
         kind: String,
         type: Class<T>,
@@ -861,6 +929,11 @@ class AppRepository(
         const val SECRET_TRANSCRIPTION = "transcription"
     }
 }
+
+private data class CachedMessagePage(
+    val limit: Int,
+    val messages: List<ChatMessage>
+)
 
 private fun ModelConfig.storageId(): String = "$providerId:$id"
 

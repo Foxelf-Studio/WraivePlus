@@ -27,6 +27,26 @@ class NativeMarkdownSmokeTest {
     }
 
     @Test
+    fun dfracAndLetterSubscriptsRenderWithoutRawLatex() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val markwon = createNativeMarkwon(instrumentation.targetContext, 14f, Color.WHITE)
+            val rendered = markwon.toMarkdown(
+                normalizeLatexDelimiters(
+                    "投影向量 = \\(\\dfrac{\\vec a \\cdot \\vec b}{|\\vec a|^2}\\)；" +
+                        "E_p = mgh；E_k = ½mv²"
+                )
+            )
+            assertFalse(rendered.toString().contains("\\dfrac"))
+            assertTrue(rendered.toString().contains("Eₚ"))
+            assertTrue(
+                rendered.getSpans(0, rendered.length, JLatexAsyncDrawableSpan::class.java)
+                    .isNotEmpty()
+            )
+        }
+    }
+
+    @Test
     fun rendersRichMarkdownOnDevice() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

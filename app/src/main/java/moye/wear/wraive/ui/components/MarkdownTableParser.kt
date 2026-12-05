@@ -156,5 +156,9 @@ private val SUPERSCRIPTS = mapOf(
 private val SUBSCRIPTS = mapOf(
     '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
     '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
-    '+' to '₊', '-' to '₋', '(' to '₍', ')' to '₎'
+    '+' to '₊', '-' to '₋', '(' to '₍', ')' to '₎',
+    'a' to 'ₐ', 'e' to 'ₑ', 'h' to 'ₕ', 'i' to 'ᵢ', 'j' to 'ⱼ',
+    'k' to 'ₖ', 'l' to 'ₗ', 'm' to 'ₘ', 'n' to 'ₙ', 'o' to 'ₒ',
+    'p' to 'ₚ', 'r' to 'ᵣ', 's' to 'ₛ', 't' to 'ₜ', 'u' to 'ᵤ',
+    'v' to 'ᵥ', 'x' to 'ₓ'
 )

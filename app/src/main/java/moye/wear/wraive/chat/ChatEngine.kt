@@ -67,6 +67,15 @@ class ChatEngine(
         base.filterNot { it.id == current.id } + current
     }
 
+    fun cachedMessages(conversationId: String, limit: Int): List<ChatMessage>? {
+        val source = _temporaryMessages.value[conversationId]
+            ?: repository.cachedMessages(conversationId, limit)
+            ?: return null
+        val base = source.takeLast(limit)
+        val current = _activeMessages.value[conversationId] ?: return base
+        return (base.filterNot { it.id == current.id } + current).takeLast(limit)
+    }
+
     suspend fun createConversation(
         assistantId: String,
         temporary: Boolean = false

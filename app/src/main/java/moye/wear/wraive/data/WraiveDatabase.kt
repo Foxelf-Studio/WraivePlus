@@ -28,9 +28,19 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
         db.execSQL(
             "CREATE INDEX entities_parent_index ON entities(kind, parent_id, sort_order, updated_at)"
         )
+        db.execSQL(
+            "CREATE INDEX entities_message_time_index ON entities(kind, parent_id, updated_at, id)"
+        )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS entities_message_time_index " +
+                    "ON entities(kind, parent_id, updated_at, id)"
+            )
+        }
+    }
 
     fun put(
         kind: String,
@@ -149,7 +159,7 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
         const val KIND_CLOUD_BACKUP = "cloud_backup"
         const val KIND_NETWORK_PROXY = "network_proxy"
         const val KIND_TRANSCRIPTION_CONFIG = "transcription_config"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val INLINE_PAYLOAD_LIMIT = 64 * 1024
     }
 }

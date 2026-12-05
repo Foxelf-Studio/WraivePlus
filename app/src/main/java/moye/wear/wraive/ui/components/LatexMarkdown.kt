@@ -5,6 +5,13 @@ private val latexDelimiters = Regex(
 )
 
 private val cjk = Regex("[\\u3400-\\u9FFF\\uF900-\\uFAFF]")
+private val fractionCommandAliases = Regex("""\\(?:dfrac|tfrac|cfrac)\b""")
+private val fractionPattern = Regex("""\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}""")
+private val vectorCommand = Regex("""\\(vec|bar)\s+([A-Za-z])""")
+private val vectorBraceCommand = Regex("""\\(vec|bar)\s*\{([^{}]*)\}""")
+private val genericSubscript = Regex(
+    """\b([A-Za-z])_\{([A-Za-z0-9]+)\}|\b([A-Za-z])_([A-Za-z0-9])"""
+)
 
 private val subscripts = mapOf(
     '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
@@ -58,7 +65,10 @@ private val symbols = listOf(
  * Unicode forms.
  */
 internal fun latexToPlainText(formula: String): String {
-    var text = formula
+    var text = fractionCommandAliases.replace(formula) { "\\frac" }
+    repeat(3) {
+        text = fractionPattern.replace(text) { "($1)/($2)" }
+    }
     repeat(3) {
         text = text.replace(
             Regex("""\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}"""),
@@ -84,6 +94,16 @@ private val fencedCode = Regex("```[\\s\\S]*?(?:```|$)")
 private val protectedSpans = Regex("`[^`\\n]*`|\\$\\$[\\s\\S]*?\\$\\$")
 private val bareCommands = Regex("""\\(?:mathrm|text|mathbf|mathit|operatorname|ce)\s*\{([^{}]*)\}""")
 
+private fun normalizeFormula(formula: String): String =
+    fractionCommandAliases
+        .replace(formula) { "\\frac" }
+        .replace(vectorBraceCommand) { match ->
+            "\\${match.groupValues[1]}{${match.groupValues[2]}}"
+        }
+        .replace(vectorCommand) { match ->
+            "\\${match.groupValues[1]}{${match.groupValues[2]}}"
+        }
+
 // Markwon uses $$ for inline math and requires display delimiters on separate lines.
 internal fun normalizeLatexDelimiters(markdown: String): String {
     val withDelimiters = latexDelimiters.replace(markdown) { match ->
@@ -91,7 +111,7 @@ internal fun normalizeLatexDelimiters(markdown: String): String {
         when {
             groups[1] != null -> match.value // Preserve inline code verbatim.
             groups[2] != null || groups[4] != null -> {
-                val formula = (groups[2] ?: groups[4])!!.value.trim()
+                val formula = normalizeFormula((groups[2] ?: groups[4])!!.value.trim())
                 if (cjk.containsMatchIn(formula)) {
                     // Markwon collapses blank lines between paragraphs, so the gap of a
                     // display formula needs lines that actually occupy height.
@@ -101,7 +121,7 @@ internal fun normalizeLatexDelimiters(markdown: String): String {
                 }
             }
             else -> {
-                val formula = (groups[3] ?: groups[5])!!.value
+                val formula = normalizeFormula((groups[3] ?: groups[5])!!.value)
                 if (cjk.containsMatchIn(formula)) {
                     latexToPlainText(formula)
                 } else {
@@ -139,8 +159,9 @@ private fun normalizeBareSegment(segment: String): String {
 }
 
 internal fun convertBareLatex(text: String): String {
-    var result = text
+    var result = fractionCommandAliases.replace(text) { "\\frac" }
     repeat(3) {
+        result = fractionPattern.replace(result) { "($1)/($2)" }
         result = result.replace(bareCommands) { match ->
             latexToPlainText(match.groupValues[1])
         }
@@ -160,6 +181,18 @@ internal fun convertBareLatex(text: String): String {
         val head = match.groups[1]?.value ?: match.groups[3]?.value.orEmpty()
         val digits = match.groups[2]?.value ?: match.groups[4]?.value.orEmpty()
         head + digits.map { subscripts[it] ?: it }.joinToString("")
+    }
+    result = genericSubscript.replace(result) { match ->
+        val head = match.groups[1]?.value ?: match.groups[3]?.value.orEmpty()
+        val tail = match.groups[2]?.value ?: match.groups[4]?.value.orEmpty()
+        val converted = tail.map { subscripts[it] ?: return@replace match.value }.joinToString("")
+        head + converted
+    }
+    result = vectorBraceCommand.replace(result) { match ->
+        "${match.groupValues[2]}\u20D7"
+    }
+    result = vectorCommand.replace(result) { match ->
+        "${match.groupValues[2]}\u20D7"
     }
     return result
 }

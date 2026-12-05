@@ -15,7 +15,8 @@ internal val appReleaseNotes = listOf(
             "修复全屏界面底部返回动画与供应商选择返回栈",
             "大量消息会话改为分页加载，进入更快",
             "降低低内存与低版本设备的图片解码和缓存开销",
-            "减少聊天滚动与 Markdown 渲染的重复计算"
+            "减少聊天滚动与 Markdown 渲染的重复计算",
+            "修复 \\dfrac 等公式与字母下标显示异常"
         )
     ),
     AppReleaseNotes(
