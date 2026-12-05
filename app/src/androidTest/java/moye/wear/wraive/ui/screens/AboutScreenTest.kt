@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.wear.compose.material3.AppScaffold
 import moye.wear.wraive.ui.theme.WraiveTheme
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +18,7 @@ class AboutScreenTest {
     fun repositoriesListUpstreamAboveFork() {
         rule.setContent {
             WraiveTheme(dynamicColor = false, localeTag = "zh-CN") {
-                AppScaffold { AboutScreen() }
+                AppScaffold { AboutScreen(httpClient = OkHttpClient()) }
             }
         }
         rule.waitForIdle()

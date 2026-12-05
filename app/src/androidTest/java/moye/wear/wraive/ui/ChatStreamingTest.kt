@@ -1,11 +1,13 @@
 package moye.wear.wraive.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performRotaryScrollInput
@@ -23,6 +25,7 @@ import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
 import moye.wear.wraive.model.TranscriptionConfig
+import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.screens.ChatScreen
 import moye.wear.wraive.ui.theme.WraiveTheme
 import org.junit.Assert.assertEquals
@@ -74,6 +77,52 @@ class ChatStreamingTest {
             assertTrue("The crown must keep scrolling toward older messages after recomposition", current < previous)
             previous = current
         }
+        compose.onNodeWithContentDescription("回到最新消息").assertIsDisplayed()
+    }
+
+    @Test
+    fun returningFromMessageActionsKeepsTheReadingPosition() {
+        val conversation = Conversation(id = "actions-chat", assistantId = "assistant")
+        val message = ChatMessage(
+            id = "actions-reply", conversationId = conversation.id, role = MessageRole.ASSISTANT,
+            content = "从消息操作返回后，应停留在原来的阅读位置。\n".repeat(120)
+        )
+        val showActions = mutableStateOf(false)
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh") {
+                AppScaffold {
+                    val stateHolder = rememberSaveableStateHolder()
+                    if (showActions.value) {
+                        WearListScreen("消息操作") {}
+                    } else {
+                        stateHolder.SaveableStateProvider("chat") {
+                            ChatScreen(
+                                conversation, listOf(message), emptyList(), false, true, false,
+                                readAttachment = { emptyList() }, transcriptionConfig = TranscriptionConfig(),
+                                startRecording = {}, stopAndTranscribe = { "" }, cancelRecording = {},
+                                onSend = { _, _ -> }, onStop = {}, onMessageActions = { showActions.value = true },
+                                draftStore = draftStore
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("chat-list").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        val before = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertTrue("The test must start from an older reading position", before < 0.99f)
+
+        compose.runOnIdle { showActions.value = true }
+        compose.onNodeWithText("消息操作").assertIsDisplayed()
+        compose.runOnIdle { showActions.value = false }
+        compose.waitForIdle()
+
+        val after = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].value()
+        assertEquals("Returning from message actions must not jump to the latest message", before, after, 0.02f)
         compose.onNodeWithContentDescription("回到最新消息").assertIsDisplayed()
     }
 

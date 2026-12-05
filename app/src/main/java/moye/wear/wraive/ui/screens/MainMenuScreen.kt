@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.wear.compose.material3.Dialog
 import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.ui.components.WearActionButton
+import moye.wear.wraive.ui.components.WearBackButton
 import moye.wear.wraive.ui.components.WearListScreen
 
 @Composable
@@ -64,21 +65,22 @@ fun MainMenuScreen(
             WearActionButton("设置", onOpenSettings, icon = Icons.Default.Settings)
         }
     }
-    if (choosingProvider) {
-        Dialog(visible = true, onDismissRequest = { choosingProvider = false }) {
-            WearListScreen("选择供应商") {
-                providers.forEach { provider ->
-                    item(key = provider.id) {
-                        WearActionButton(
-                            label = provider.name,
-                            secondary = if (provider.id == selectedBalanceProviderId) "当前" else null,
-                            primary = provider.id == selectedBalanceProviderId,
-                            onClick = {
-                                onSelectBalanceProvider(provider.id)
-                                choosingProvider = false
-                            }
-                        )
-                    }
+    Dialog(visible = choosingProvider, onDismissRequest = { choosingProvider = false }) {
+        WearListScreen(
+            "选择供应商",
+            edgeButton = { WearBackButton { choosingProvider = false } }
+        ) {
+            providers.forEach { provider ->
+                item(key = provider.id) {
+                    WearActionButton(
+                        label = provider.name,
+                        secondary = if (provider.id == selectedBalanceProviderId) "当前" else null,
+                        primary = provider.id == selectedBalanceProviderId,
+                        onClick = {
+                            onSelectBalanceProvider(provider.id)
+                            choosingProvider = false
+                        }
+                    )
                 }
             }
         }

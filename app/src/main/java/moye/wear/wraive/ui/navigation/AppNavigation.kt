@@ -129,17 +129,11 @@ fun AppNavigation(graph: AppGraph) {
         }
     }
     var balanceState by remember { mutableStateOf<BalanceState>(BalanceState.Idle) }
-    LaunchedEffect(balanceProvider?.id) {
+    val refreshBalance: () -> Unit = {
         val provider = balanceProvider
         if (provider == null) {
             balanceState = BalanceState.Idle
         } else {
-            balanceState = BalanceState.Loading
-            balanceState = BalanceClient.query(provider)
-        }
-    }
-    val refreshBalance: () -> Unit = {
-        balanceProvider?.let { provider ->
             scope.launch {
                 balanceState = BalanceState.Loading
                 balanceState = BalanceClient.query(provider)
@@ -268,6 +262,9 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.MENU) {
+                // The balance card only lives in this menu. Refresh on every entry and
+                // whenever the selected provider changes while the menu is open.
+                LaunchedEffect(balanceProvider?.id) { refreshBalance() }
                 MainMenuScreen(
                     onNewConversation = ::startConversation,
                     newConversationHint = newConversationHint,
