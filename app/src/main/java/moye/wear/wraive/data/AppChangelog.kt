@@ -8,6 +8,17 @@ internal data class AppReleaseNotes(
 /** Newest first; the About screen shows the entry matching BuildConfig.VERSION_NAME. */
 internal val appReleaseNotes = listOf(
     AppReleaseNotes(
+        version = "1.2.0",
+        notes = listOf(
+            "修复消息操作返回后聊天自动回到底部",
+            "余额菜单每次打开自动刷新",
+            "修复全屏界面底部返回动画与供应商选择返回栈",
+            "大量消息会话改为分页加载，进入更快",
+            "降低低内存与低版本设备的图片解码和缓存开销",
+            "减少聊天滚动与 Markdown 渲染的重复计算"
+        )
+    ),
+    AppReleaseNotes(
         version = "1.1.1",
         notes = listOf(
             "数学公式会针对设备ppi自适应调整大小"

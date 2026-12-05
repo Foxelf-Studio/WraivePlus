@@ -125,12 +125,14 @@ class AppRepository(
         }
     }
 
-    fun observeMessages(conversationId: String) = messageRevision.map {
+    fun observeMessages(conversationId: String, limit: Int? = null) = messageRevision.map {
         withContext(Dispatchers.IO) {
             load(
                 WraiveDatabase.KIND_MESSAGE,
                 ChatMessage::class.java,
-                conversationId
+                conversationId,
+                limit = limit,
+                newestFirst = limit != null
             )
         }
     }
@@ -820,8 +822,14 @@ class AppRepository(
         database.put(kind, id, gson.toJson(value), parentId, sortOrder, updatedAt)
     }
 
-    private fun <T> load(kind: String, type: Class<T>, parentId: String? = null): List<T> =
-        database.query(kind, parentId).mapNotNull { payload ->
+    private fun <T> load(
+        kind: String,
+        type: Class<T>,
+        parentId: String? = null,
+        limit: Int? = null,
+        newestFirst: Boolean = false
+    ): List<T> =
+        database.query(kind, parentId, limit, newestFirst).mapNotNull { payload ->
             // A single unreadable row (for example an export written by a build
             // with different field names) must not take the whole app down.
             runCatching { gson.fromJson(payload, type) }

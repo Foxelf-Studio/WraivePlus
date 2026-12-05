@@ -43,6 +43,14 @@ import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.image.AsyncDrawableScheduler
 import moye.wear.wraive.ui.theme.linkColor
 
+private val fencedSegmentRegex = Regex("```([^\\n`]*)\\n([\\s\\S]*?)(?:```|$)")
+private val codeLiteralRegex = Regex("\\b(?:true|false|null|nil|None|[0-9]+(?:\\.[0-9]+)?)\\b")
+private val codeKeywordRegex = Regex(
+    "\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|data|def|do|else|enum|extends|false|final|finally|for|fun|function|if|implements|import|in|interface|internal|is|let|new|null|object|override|package|private|protected|public|return|sealed|static|struct|super|suspend|switch|this|throw|true|try|typealias|typeof|val|var|void|when|while|with|yield)\\b"
+)
+private val codeStringRegex = Regex("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'")
+private val codeCommentRegex = Regex("(?m)//.*$|/\\*[\\s\\S]*?\\*/|(?m)^\\s*#.*$")
+
 @Composable
 internal fun MarkdownMessageText(text: String, color: Color) {
     val segments = remember(text) { splitFencedSegments(text) }
@@ -265,9 +273,8 @@ private enum class MarkdownSegmentKind { MARKDOWN, CODE, MERMAID }
 
 private fun splitFencedSegments(text: String): List<MarkdownSegment> {
     val result = mutableListOf<MarkdownSegment>()
-    val fence = Regex("```([^\\n`]*)\\n([\\s\\S]*?)(?:```|$)")
     var cursor = 0
-    fence.findAll(text).forEach { match ->
+    fencedSegmentRegex.findAll(text).forEach { match ->
         if (match.range.first > cursor) {
             result += MarkdownSegment(text.substring(cursor, match.range.first), MarkdownSegmentKind.MARKDOWN)
         }
@@ -307,13 +314,9 @@ private fun highlightCode(
             )
         }
     }
-    add(Regex("\\b(?:true|false|null|nil|None|[0-9]+(?:\\.[0-9]+)?)\\b"), numberColor)
-    add(
-        Regex("\\b(?:abstract|as|async|await|break|case|catch|class|const|continue|data|def|do|else|enum|extends|false|final|finally|for|fun|function|if|implements|import|in|interface|internal|is|let|new|null|object|override|package|private|protected|public|return|sealed|static|struct|super|suspend|switch|this|throw|true|try|typealias|typeof|val|var|void|when|while|with|yield)\\b"),
-        keywordColor,
-        FontWeight.SemiBold
-    )
-    add(Regex("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'"), literalColor)
-    add(Regex("(?m)//.*$|/\\*[\\s\\S]*?\\*/|(?m)^\\s*#.*$"), commentColor)
+    add(codeLiteralRegex, numberColor)
+    add(codeKeywordRegex, keywordColor, FontWeight.SemiBold)
+    add(codeStringRegex, literalColor)
+    add(codeCommentRegex, commentColor)
     return builder.toAnnotatedString()
 }
