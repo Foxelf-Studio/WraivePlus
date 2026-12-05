@@ -21,6 +21,7 @@ import moye.wear.wraive.ui.screens.AppearanceScreen
 import moye.wear.wraive.ui.screens.SettingsScreen
 import moye.wear.wraive.ui.screens.SettingsSection
 import moye.wear.wraive.ui.theme.WraiveTheme
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +41,7 @@ class SettingsUiTest {
             WraiveTheme(dynamicColor = false, localeTag = "zh") {
                 AppScaffold {
                     when (page.value) {
-                        "about" -> AboutScreen()
+                        "about" -> AboutScreen(httpClient = OkHttpClient())
                         "appearance" -> AppearanceScreen(preferences.value) { update ->
                             preferences.value = update(preferences.value)
                         }

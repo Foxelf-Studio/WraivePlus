@@ -74,7 +74,8 @@ private const val UPSTREAM_URL = "https://github.com/youshen2/Wraive"
 
 @Composable
 fun AboutScreen(httpClient: OkHttpClient) {
-    var sourceDialogUrl by remember { mutableStateOf<String?>(null) }
+    var sourceDialogUrl by remember { mutableStateOf(SOURCE_URL) }
+    var showSourceDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
@@ -173,12 +174,16 @@ fun AboutScreen(httpClient: OkHttpClient) {
         }
         item(key = "source-section") { AboutSectionLabel("开源项目") }
         item(key = "source-upstream") {
-            WearActionButton("原仓库地址", { sourceDialogUrl = UPSTREAM_URL },
-                icon = Icons.Default.Code, secondary = UPSTREAM_URL.removePrefix("https://"))
+            WearActionButton("原仓库地址", {
+                sourceDialogUrl = UPSTREAM_URL
+                showSourceDialog = true
+            }, icon = Icons.Default.Code, secondary = UPSTREAM_URL.removePrefix("https://"))
         }
         item(key = "source-fork") {
-            WearActionButton("本仓库地址", { sourceDialogUrl = SOURCE_URL },
-                icon = Icons.Default.Code, secondary = SOURCE_URL.removePrefix("https://"))
+            WearActionButton("本仓库地址", {
+                sourceDialogUrl = SOURCE_URL
+                showSourceDialog = true
+            }, icon = Icons.Default.Code, secondary = SOURCE_URL.removePrefix("https://"))
         }
         item(key = "credits-section") { AboutSectionLabel("参考与致谢") }
         item(key = "wraive-credit") {
@@ -234,26 +239,22 @@ fun AboutScreen(httpClient: OkHttpClient) {
             )
         }
     }
-    if (showChangelog) {
-        Dialog(visible = true, onDismissRequest = { showChangelog = false }) {
-            WearListScreen("更新历史", edgeButton = { WearBackButton { showChangelog = false } }) {
-                appReleaseNotes.forEach { release ->
-                    item(key = "release-${release.version}") {
-                        AboutPanel("v${release.version}", Icons.Default.History) {
-                            release.notes.forEach { note -> ChangelogBulletItem(note) }
-                        }
+    Dialog(visible = showChangelog, onDismissRequest = { showChangelog = false }) {
+        WearListScreen("更新历史", edgeButton = { WearBackButton { showChangelog = false } }) {
+            appReleaseNotes.forEach { release ->
+                item(key = "release-${release.version}") {
+                    AboutPanel("v${release.version}", Icons.Default.History) {
+                        release.notes.forEach { note -> ChangelogBulletItem(note) }
                     }
                 }
             }
         }
     }
-    sourceDialogUrl?.let { url ->
-        SourceAddressDialog(url) { sourceDialogUrl = null }
-    }
+    SourceAddressDialog(sourceDialogUrl, showSourceDialog) { showSourceDialog = false }
 }
 
 @Composable
-private fun SourceAddressDialog(url: String, onDismiss: () -> Unit) {
+private fun SourceAddressDialog(url: String, visible: Boolean, onDismiss: () -> Unit) {
     val qrCode = remember(url) {
         val size = 384
         val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size, size)
@@ -263,7 +264,7 @@ private fun SourceAddressDialog(url: String, onDismiss: () -> Unit) {
         Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
     val qrSize = LocalConfiguration.current.screenWidthDp.dp * 0.5f
-    Dialog(visible = true, onDismissRequest = onDismiss) {
+    Dialog(visible = visible, onDismissRequest = onDismiss) {
         WearListScreen("开源地址", edgeButton = { WearBackButton(onDismiss) }) {
             item(key = "source-qr") {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

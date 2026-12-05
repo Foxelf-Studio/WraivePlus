@@ -1,6 +1,7 @@
 package moye.wear.wraive.ui
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -25,8 +26,12 @@ import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.model.ProviderProtocol
 import moye.wear.wraive.model.ModelConfig
+import moye.wear.wraive.network.BalanceState
+import moye.wear.wraive.ui.components.LocalWearBackAction
 import moye.wear.wraive.ui.navigation.AppNavigation
+import moye.wear.wraive.ui.screens.MainMenuScreen
 import moye.wear.wraive.ui.theme.WraiveTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -146,6 +151,43 @@ class NavigationUiTest {
             }
             graph.preferences.replace(originalPreferences)
         }
+    }
+
+    @Test
+    fun balanceProviderPickerBackDismissesDialogWithoutPoppingMenu() {
+        var navigationBackCalls = 0
+        val provider = ProviderConfig(
+            name = "余额测试供应商",
+            protocol = ProviderProtocol.OPENAI_CHAT,
+            baseUrl = "https://example.invalid/v1"
+        )
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh") {
+                AppScaffold {
+                    CompositionLocalProvider(LocalWearBackAction provides { navigationBackCalls++ }) {
+                        MainMenuScreen(
+                            onNewConversation = {},
+                            newConversationHint = null,
+                            onOpenArchive = {},
+                            onOpenAssistants = {},
+                            onOpenSettings = {},
+                            balanceProviderName = provider.name,
+                            balanceState = BalanceState.Amount("¥ 12.34", provider.name),
+                            onRefreshBalance = {},
+                            providers = listOf(provider),
+                            selectedBalanceProviderId = provider.id,
+                            onSelectBalanceProvider = {}
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("${provider.name} 余额").performClick()
+        compose.onNodeWithText("选择供应商").assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("返回")).onLast().performClick()
+        compose.onNodeWithText("选择供应商").assertDoesNotExist()
+        compose.onNodeWithText("新对话").assertIsDisplayed()
+        assertEquals("The dialog back button must not pop the menu route", 0, navigationBackCalls)
     }
 
     private fun scrollToText(text: String) {

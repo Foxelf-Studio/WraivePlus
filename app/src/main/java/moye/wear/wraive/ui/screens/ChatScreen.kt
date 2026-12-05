@@ -171,10 +171,13 @@ fun ChatScreen(
     val focusRequester = remember { FocusRequester() }
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
     val context = LocalContext.current
-    var followLatest by remember(conversation.id) { mutableStateOf(true) }
+    // Keep the reading position when a full-screen destination (message actions, image
+    // preview, etc.) leaves this composition. Resetting followLatest to true here used
+    // to snap the chat back to the newest message on return.
+    var followLatest by rememberSaveable(conversation.id) { mutableStateOf(true) }
     // Mirrors WearQQ Next: the jump button turns into an unread counter while scrolled up.
-    var pendingBelow by remember(conversation.id) { mutableIntStateOf(0) }
-    var knownMessageCount by remember(conversation.id) { mutableIntStateOf(messages.size) }
+    var pendingBelow by rememberSaveable(conversation.id) { mutableIntStateOf(0) }
+    var knownMessageCount by rememberSaveable(conversation.id) { mutableIntStateOf(messages.size) }
     LaunchedEffect(messages.size, followLatest) {
         if (messages.size > knownMessageCount && !followLatest) {
             pendingBelow += messages.size - knownMessageCount
