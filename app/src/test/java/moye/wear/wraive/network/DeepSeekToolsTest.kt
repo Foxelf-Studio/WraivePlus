@@ -72,7 +72,8 @@ class DeepSeekToolsTest {
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
                     .message("OK").body("data: $terminal\n\n".toResponseBody()).build()
             }.build()
-            val base = request(protocol)
+            // Native web + client tools is legal only when thinking is enabled.
+            val base = request(protocol).let { it.copy(assistant = it.assistant.copy(reasoningEnabled = true)) }
             val client = if (protocol == ProviderProtocol.ANTHROPIC) AnthropicClient(http, gson) else OpenAiClient(http, gson)
             client.stream(base.copy(toolDefinitions = listOf(function) + defaultDeepSeekTools(base.provider, base.model.id))).toList()
             val tools = payload.getAsJsonArray("tools")

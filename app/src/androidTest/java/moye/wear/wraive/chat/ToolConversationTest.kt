@@ -81,8 +81,50 @@ class ToolConversationTest {
         }
     }
 
+    @Test
+    fun quickAskOverridesCustomThinkingAndKeepsNativeSearchWithoutClientTools() = runBlocking {
+        var captured = JsonObject()
+        withEngine(
+            reply = { payload ->
+                captured = payload.deepCopy()
+                """{"choices":[{"delta":{"content":"快速回答"},"finish_reason":"stop"}]}"""
+            },
+            quickAsk = true,
+            providerCustomBody = mapOf(
+                "thinking" to mapOf("type" to "enabled", "budget_tokens" to 4096),
+                "reasoning_effort" to "high"
+            ),
+            assistantCustomBody = mapOf(
+                "thinking" to mapOf("type" to "enabled", "budget_tokens" to 8192)
+            )
+        ) { engine, conversation ->
+            assertTrue(conversation.quickAsk)
+            withTimeout(30_000) { engine.send(conversation, "你好").join() }
+            assertEquals(
+                JsonParser.parseString("""{"type":"disabled"}"""),
+                captured.getAsJsonObject("thinking")
+            )
+            assertFalse(captured.has("reasoning_effort"))
+            assertEquals(
+                listOf("deepseek_web_search", "deepseek_read_url"),
+                captured.getAsJsonArray("tools").map { it.asJsonObject.get("type").asString }
+            )
+            val messages = engine.observeMessages(conversation.id).first()
+            assertEquals("快速回答", messages.last().content)
+            assertEquals(MessageStatus.COMPLETE, messages.last().status)
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val repository = (context.applicationContext as WraiveApplication).graph.repository
+            val configured = repository.assistants.value.single { it.id == conversation.assistantId }
+            assertTrue("Quick Ask must not change the saved assistant's thinking setting", configured.reasoningEnabled)
+            assertTrue("The saved web-search setting must remain enabled", configured.webSearchEnabled)
+        }
+    }
+
     private suspend fun withEngine(
         reply: (JsonObject) -> String,
+        quickAsk: Boolean = false,
+        providerCustomBody: Map<String, Any?> = emptyMap(),
+        assistantCustomBody: Map<String, Any?> = emptyMap(),
         verify: suspend (ChatEngine, Conversation) -> Unit
     ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -93,9 +135,13 @@ class ToolConversationTest {
         val originalPreferences = preferences.preferences.value
         preferences.update { it.copy(backgroundGeneration = false, autoTitle = false, contextCompressionEnabled = false) }
         val provider = ProviderConfig(name = "Test DeepSeek", protocol = ProviderProtocol.OPENAI_CHAT,
-            baseUrl = "https://api.deepseek.com", apiKey = "test-key")
+            baseUrl = "https://api.deepseek.com", apiKey = "test-key", customBody = providerCustomBody)
         val model = ModelConfig(id = "deepseek-flash", providerId = provider.id)
-        val assistant = AssistantProfile(name = "Tool test", model = ModelRef(provider.id, model.id), memoryEnabled = false)
+        // Client tool rounds mixed with native search require thinking in normal mode.
+        // Quick Ask deliberately overrides this saved setting for that conversation only.
+        val assistant = AssistantProfile(name = "Tool test", model = ModelRef(provider.id, model.id),
+            memoryEnabled = false, reasoningEnabled = true, webSearchEnabled = true,
+            customBody = assistantCustomBody)
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             val buffer = Buffer()
             chain.request().body!!.writeTo(buffer)
@@ -110,7 +156,7 @@ class ToolConversationTest {
             repository.upsertProvider(provider)
             repository.upsertModel(model)
             repository.upsertAssistant(assistant)
-            conversation = engine.createConversation(assistant.id, temporary = true)
+            conversation = engine.createConversation(assistant.id, temporary = true, quickAsk = quickAsk)
             verify(engine, conversation)
         } finally {
             conversation?.let {
