@@ -1,6 +1,7 @@
 package moye.wear.wraive.ui.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class LatexMarkdownTest {
@@ -79,6 +80,13 @@ class LatexMarkdownTest {
             "${'$'}${'$'}H_2CO_3 \\rightarrow CO_2 + H_2O${'$'}${'$'}",
             normalizeLatexDelimiters("\\(H_2CO_3 \\rightarrow CO_2 + H_2O\\)")
         )
+    }
+
+    @Test
+    fun stripsUnknownSftCommandFromBareFormula() {
+        val source = "b投影 = \\sft(|b|)a|a| = a·b|a|² a"
+        val normalized = normalizeLatexDelimiters(source)
+        assertFalse(normalized, normalized.contains("\\sft"))
     }
 
     @Test
