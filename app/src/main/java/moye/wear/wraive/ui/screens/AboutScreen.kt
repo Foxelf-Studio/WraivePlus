@@ -55,6 +55,7 @@ import moye.wear.wraive.network.UpdateChecker
 import moye.wear.wraive.network.UpdateInfo
 import moye.wear.wraive.network.UpdateSource
 import moye.wear.wraive.ui.components.UpdateDownloadDialog
+import moye.wear.wraive.ui.components.rememberDialogSession
 import moye.wear.wraive.ui.theme.isLightScheme
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Dialog
@@ -226,18 +227,18 @@ fun AboutScreen(httpClient: OkHttpClient) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (showUpdate) {
-        update?.let { info ->
-            UpdateDownloadDialog(
-                info = info,
-                downloading = downloading,
-                progress = progress,
-                error = downloadError,
-                onDownload = { startDownload(it) },
-                onOpenPage = { openPage(it) },
-                onDismiss = { if (downloading == null) showUpdate = false }
-            )
-        }
+    val updateSession = rememberDialogSession(showUpdate, update)
+    updateSession.value?.let { info ->
+        UpdateDownloadDialog(
+            info = info,
+            downloading = downloading,
+            progress = progress,
+            error = downloadError,
+            onDownload = { startDownload(it) },
+            onOpenPage = { openPage(it) },
+            onDismiss = { if (downloading == null) showUpdate = false },
+            visible = showUpdate
+        )
     }
     Dialog(visible = showChangelog, onDismissRequest = { showChangelog = false }) {
         WearListScreen("更新历史", edgeButton = { WearBackButton { showChangelog = false } }) {

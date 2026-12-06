@@ -39,6 +39,7 @@ import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
 import moye.wear.wraive.model.UsageSummary
 import moye.wear.wraive.ui.components.FullScreenEditor
+import moye.wear.wraive.ui.components.rememberDialogSession
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearListScreen
@@ -152,21 +153,23 @@ private fun SpeechEditor(
     onDismiss: () -> Unit,
     onSave: (SpeechConfig) -> Unit
 ) {
-    var engine by remember(visible) { mutableStateOf(original.engine) }
-    var name by remember(visible) { mutableStateOf(original.name) }
-    var endpoint by remember(visible) { mutableStateOf(original.endpoint) }
-    var apiKey by remember(visible) { mutableStateOf(original.apiKey) }
-    var model by remember(visible) { mutableStateOf(original.model) }
-    var voice by remember(visible) { mutableStateOf(original.voice) }
-    var language by remember(visible) { mutableStateOf(original.languageCode) }
-    var speed by remember(visible) { mutableStateOf(original.speed.toString()) }
+    val session = rememberDialogSession(visible, original)
+    val editorOriginal = session.value
+    var engine by remember(session.revision) { mutableStateOf(editorOriginal.engine) }
+    var name by remember(session.revision) { mutableStateOf(editorOriginal.name) }
+    var endpoint by remember(session.revision) { mutableStateOf(editorOriginal.endpoint) }
+    var apiKey by remember(session.revision) { mutableStateOf(editorOriginal.apiKey) }
+    var model by remember(session.revision) { mutableStateOf(editorOriginal.model) }
+    var voice by remember(session.revision) { mutableStateOf(editorOriginal.voice) }
+    var language by remember(session.revision) { mutableStateOf(editorOriginal.languageCode) }
+    var speed by remember(session.revision) { mutableStateOf(editorOriginal.speed.toString()) }
     FullScreenEditor(
         visible = visible,
         title = "语音服务",
         onDismiss = onDismiss,
         onSave = {
             onSave(
-                original.copy(
+                editorOriginal.copy(
                     engine = engine,
                     name = name.trim().ifBlank { engine.displayName() },
                     endpoint = endpoint.trim(),
@@ -248,30 +251,32 @@ private fun PromptTransformEditor(
     onSave: (PromptTransform) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var name by remember(original?.id, visible) { mutableStateOf(original?.name.orEmpty()) }
-    var pattern by remember(original?.id, visible) { mutableStateOf(original?.pattern.orEmpty()) }
-    var replacement by remember(original?.id, visible) {
-        mutableStateOf(original?.replacement.orEmpty())
+    val session = rememberDialogSession(visible, original to onDelete)
+    val (editorOriginal, editorOnDelete) = session.value
+    var name by remember(session.revision) { mutableStateOf(editorOriginal?.name.orEmpty()) }
+    var pattern by remember(session.revision) { mutableStateOf(editorOriginal?.pattern.orEmpty()) }
+    var replacement by remember(session.revision) {
+        mutableStateOf(editorOriginal?.replacement.orEmpty())
     }
-    var user by remember(original?.id, visible) {
-        mutableStateOf(original?.applyToUser ?: true)
+    var user by remember(session.revision) {
+        mutableStateOf(editorOriginal?.applyToUser ?: true)
     }
-    var assistant by remember(original?.id, visible) {
-        mutableStateOf(original?.applyToAssistant ?: false)
+    var assistant by remember(session.revision) {
+        mutableStateOf(editorOriginal?.applyToAssistant ?: false)
     }
-    var enabled by remember(original?.id, visible) {
-        mutableStateOf(original?.enabled ?: true)
+    var enabled by remember(session.revision) {
+        mutableStateOf(editorOriginal?.enabled ?: true)
     }
     val patternValid = remember(pattern) { runCatching { Regex(pattern) }.isSuccess }
     FullScreenEditor(
         visible = visible,
-        title = original?.name ?: "转换规则",
+        title = editorOriginal?.name ?: "转换规则",
         onDismiss = onDismiss,
         saveEnabled = name.isNotBlank() && pattern.isNotBlank() && patternValid,
         onSave = {
             onSave(
                 PromptTransform(
-                    id = original?.id ?: UUID.randomUUID().toString(),
+                    id = editorOriginal?.id ?: UUID.randomUUID().toString(),
                     name = name.trim(),
                     pattern = pattern,
                     replacement = replacement,
@@ -312,7 +317,7 @@ private fun PromptTransformEditor(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        onDelete?.let { action ->
+        editorOnDelete?.let { action ->
             item {
                 WearActionButton("删除规则", action, icon = Icons.Default.Delete, primary = true)
             }
@@ -498,18 +503,20 @@ private fun TranscriptionEditor(
     onDismiss: () -> Unit,
     onSave: (TranscriptionConfig) -> Unit
 ) {
-    var engine by remember(visible) { mutableStateOf(original.engine) }
-    var endpoint by remember(visible) { mutableStateOf(original.endpoint) }
-    var apiKey by remember(visible) { mutableStateOf(original.apiKey) }
-    var model by remember(visible) { mutableStateOf(original.model) }
-    var language by remember(visible) { mutableStateOf(original.languageCode) }
+    val session = rememberDialogSession(visible, original)
+    val editorOriginal = session.value
+    var engine by remember(session.revision) { mutableStateOf(editorOriginal.engine) }
+    var endpoint by remember(session.revision) { mutableStateOf(editorOriginal.endpoint) }
+    var apiKey by remember(session.revision) { mutableStateOf(editorOriginal.apiKey) }
+    var model by remember(session.revision) { mutableStateOf(editorOriginal.model) }
+    var language by remember(session.revision) { mutableStateOf(editorOriginal.languageCode) }
     FullScreenEditor(
         visible = visible,
         title = "语音输入",
         onDismiss = onDismiss,
         onSave = {
             onSave(
-                original.copy(
+                editorOriginal.copy(
                     engine = engine,
                     endpoint = endpoint.trim(),
                     apiKey = apiKey.trim(),
@@ -646,14 +653,16 @@ private fun CloudBackupEditor(
     onDismiss: () -> Unit,
     onSave: (CloudBackupConfig) -> Unit
 ) {
-    var endpoint by remember(visible) { mutableStateOf(original.endpoint) }
-    var region by remember(visible) { mutableStateOf(original.region) }
-    var bucket by remember(visible) { mutableStateOf(original.bucket) }
-    var objectKey by remember(visible) { mutableStateOf(original.objectKey) }
-    var accessKey by remember(visible) { mutableStateOf(original.accessKeyId) }
-    var secretKey by remember(visible) { mutableStateOf(original.secretAccessKey) }
-    var password by remember(visible) { mutableStateOf(original.encryptionPassword) }
-    var pathStyle by remember(visible) { mutableStateOf(original.pathStyle) }
+    val session = rememberDialogSession(visible, original)
+    val editorOriginal = session.value
+    var endpoint by remember(session.revision) { mutableStateOf(editorOriginal.endpoint) }
+    var region by remember(session.revision) { mutableStateOf(editorOriginal.region) }
+    var bucket by remember(session.revision) { mutableStateOf(editorOriginal.bucket) }
+    var objectKey by remember(session.revision) { mutableStateOf(editorOriginal.objectKey) }
+    var accessKey by remember(session.revision) { mutableStateOf(editorOriginal.accessKeyId) }
+    var secretKey by remember(session.revision) { mutableStateOf(editorOriginal.secretAccessKey) }
+    var password by remember(session.revision) { mutableStateOf(editorOriginal.encryptionPassword) }
+    var pathStyle by remember(session.revision) { mutableStateOf(editorOriginal.pathStyle) }
     FullScreenEditor(
         visible = visible,
         title = "S3 配置",
@@ -661,7 +670,7 @@ private fun CloudBackupEditor(
         saveEnabled = endpoint.isNotBlank() && bucket.isNotBlank(),
         onSave = {
             onSave(
-                original.copy(
+                editorOriginal.copy(
                     endpoint = endpoint.trim().trimEnd('/'),
                     region = region.trim(),
                     bucket = bucket.trim(),
@@ -739,14 +748,16 @@ private fun NetworkProxyEditor(
     onDismiss: () -> Unit,
     onSave: (NetworkProxyConfig) -> Unit
 ) {
-    var enabled by remember(visible) { mutableStateOf(original.enabled) }
-    var type by remember(visible) { mutableStateOf(original.type) }
-    var host by remember(visible) { mutableStateOf(original.host) }
-    var port by remember(visible) { mutableStateOf(original.port.toString()) }
-    var username by remember(visible) { mutableStateOf(original.username) }
-    var password by remember(visible) { mutableStateOf(original.password) }
-    var bypass by remember(visible) {
-        mutableStateOf(original.bypassHosts.orEmpty().joinToString(", "))
+    val session = rememberDialogSession(visible, original)
+    val editorOriginal = session.value
+    var enabled by remember(session.revision) { mutableStateOf(editorOriginal.enabled) }
+    var type by remember(session.revision) { mutableStateOf(editorOriginal.type) }
+    var host by remember(session.revision) { mutableStateOf(editorOriginal.host) }
+    var port by remember(session.revision) { mutableStateOf(editorOriginal.port.toString()) }
+    var username by remember(session.revision) { mutableStateOf(editorOriginal.username) }
+    var password by remember(session.revision) { mutableStateOf(editorOriginal.password) }
+    var bypass by remember(session.revision) {
+        mutableStateOf(editorOriginal.bypassHosts.orEmpty().joinToString(", "))
     }
     FullScreenEditor(
         visible = visible,
@@ -755,7 +766,7 @@ private fun NetworkProxyEditor(
         saveEnabled = !enabled || host.isNotBlank(),
         onSave = {
             onSave(
-                original.copy(
+                editorOriginal.copy(
                     enabled = enabled,
                     type = type,
                     host = host.trim(),

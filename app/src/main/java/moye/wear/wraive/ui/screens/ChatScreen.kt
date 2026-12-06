@@ -121,7 +121,7 @@ import moye.wear.wraive.ui.components.WearNoticeDialog
 import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.components.WraiveTimeText
 import moye.wear.wraive.ui.navigation.SwipeBackGuard
-import moye.wear.wraive.ui.components.WearImagePickerOverlay
+import moye.wear.wraive.ui.components.WearImagePickerDialog
 import moye.wear.wraive.ui.components.deleteCapturedPhoto
 import moye.wear.wraive.ui.components.rememberWearCameraCapture
 import moye.wear.wraive.ui.components.rememberWearImagePicker
@@ -225,6 +225,7 @@ fun ChatScreen(
     val loadOlderOffset = if (hasOlderMessages) 1 else 0
     val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1 + loadOlderOffset
     var showInput by remember { mutableStateOf(false) }
+    var clearDraftAfterInputExit by remember(conversation.id) { mutableStateOf(false) }
     val draft = remember(conversation.id) {
         val stored = if (conversation.temporary) ChatDraft() else draftStore.load(conversation.id)
         ComposerDraftState(stored.text, sources = stored.attachmentUris)
@@ -232,7 +233,10 @@ fun ChatScreen(
     var restoringDraft by remember(conversation.id) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     fun persistDraft() {
-        if (!conversation.temporary) draftStore.save(conversation.id, draft.toChatDraft())
+        if (!conversation.temporary) {
+            if (clearDraftAfterInputExit) draftStore.clear(conversation.id)
+            else draftStore.save(conversation.id, draft.toChatDraft())
+        }
     }
     DisposableEffect(conversation.id, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -246,11 +250,15 @@ fun ChatScreen(
     }
     // Debounced autosave so leaving the app mid-sentence keeps the draft.
     LaunchedEffect(conversation.id) {
-        snapshotFlow { draft.text to draft.sources }
-            .collectLatest { (text, sources) ->
-                delay(350)
-                if (!conversation.temporary) {
-                    draftStore.save(conversation.id, ChatDraft(text, sources))
+        snapshotFlow { Triple(draft.text, draft.sources, clearDraftAfterInputExit) }
+            .collectLatest { (text, sources, alreadySent) ->
+                if (alreadySent) {
+                    if (!conversation.temporary) draftStore.clear(conversation.id)
+                } else {
+                    delay(350)
+                    if (!conversation.temporary) {
+                        draftStore.save(conversation.id, ChatDraft(text, sources))
+                    }
                 }
             }
     }
@@ -521,10 +529,16 @@ fun ChatScreen(
             cancelRecording()
             followLatest = true
             showInput = false
-            draft.sources.forEach { deleteCapturedPhoto(context, it) }
-            draft.clear()
+            clearDraftAfterInputExit = true
             if (!conversation.temporary) draftStore.clear(conversation.id)
             onSend(text, attachments)
+        },
+        onClosed = {
+            if (clearDraftAfterInputExit) {
+                draft.sources.forEach { deleteCapturedPhoto(context, it) }
+                draft.clear()
+                clearDraftAfterInputExit = false
+            }
         }
     )
 }
@@ -543,18 +557,53 @@ private fun ChatInputDialog(
     stopAndTranscribe: suspend (TranscriptionConfig) -> String,
     cancelRecording: () -> Unit,
     onDismiss: () -> Unit,
+    onSend: (String, List<Attachment>) -> Unit,
+    onClosed: () -> Unit
+) {
+    val afterClose = androidx.compose.runtime.rememberUpdatedState(onClosed)
+    val isVisible = androidx.compose.runtime.rememberUpdatedState(visible)
+    Dialog(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        DisposableEffect(Unit) { onDispose { if (!isVisible.value) afterClose.value() } }
+        ChatInputContent(
+            visible, autoFocusInput, draft, restoringDraft, quickPhrases, minimalButtons,
+            readAttachment, transcriptionConfig, startRecording, stopAndTranscribe,
+            cancelRecording, onDismiss, onSend
+        )
+    }
+}
+
+@Composable
+private fun ChatInputContent(
+    visible: Boolean,
+    autoFocusInput: Boolean,
+    draft: ComposerDraftState,
+    restoringDraft: Boolean,
+    quickPhrases: List<QuickPhrase>,
+    minimalButtons: Boolean,
+    readAttachment: suspend (Uri) -> List<Attachment>,
+    transcriptionConfig: TranscriptionConfig,
+    startRecording: (TranscriptionConfig) -> Unit,
+    stopAndTranscribe: suspend (TranscriptionConfig) -> String,
+    cancelRecording: () -> Unit,
+    onDismiss: () -> Unit,
     onSend: (String, List<Attachment>) -> Unit
 ) {
-    if (!visible) return
-    var attachmentError by remember(visible) { mutableStateOf<String?>(null) }
+    // These resources and the swipe guard live exactly as long as the animated
+    // Dialog content, not forever while its visible flag is false.
+    var attachmentError by remember { mutableStateOf<String?>(null) }
     // Voice problems are surfaced in a dialog: the inline label lives below the
     // fold of the input sheet, so users never noticed it.
-    var voiceError by remember(visible) { mutableStateOf<String?>(null) }
-    var recording by remember(visible) { mutableStateOf(false) }
-    var recordedSeconds by remember(visible) { mutableIntStateOf(0) }
-    var transcribing by remember(visible) { mutableStateOf(false) }
-    var readingAttachments by remember(visible) { mutableStateOf(false) }
-    var inputFocusedOnce by remember(visible) { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    var recordedSeconds by remember { mutableIntStateOf(0) }
+    var transcribing by remember { mutableStateOf(false) }
+    var readingAttachments by remember { mutableStateOf(false) }
+    var inputFocusedOnce by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
     LaunchedEffect(recording) {
         if (!recording) {
             recordedSeconds = 0
@@ -577,7 +626,7 @@ private fun ChatInputDialog(
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
+        if (visible && result.resultCode == Activity.RESULT_OK) {
             val recognized = result.data
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
@@ -593,6 +642,7 @@ private fun ChatInputDialog(
     val recordPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        if (!visible) return@rememberLauncherForActivityResult
         if (granted) {
             runCatching { startRecording(transcriptionConfig) }
                 .onSuccess { recording = true }
@@ -602,7 +652,7 @@ private fun ChatInputDialog(
         }
     }
     val attachmentLauncher = rememberWearMultiFilePicker { uris ->
-        scope.launch {
+        if (visible) scope.launch {
             attachmentError = null
             readingAttachments = true
             runCatching { uris.flatMap { readAttachment(it) } }
@@ -615,7 +665,7 @@ private fun ChatInputDialog(
         }
     }
     val addImage: (Uri) -> Unit = { uri ->
-        scope.launch {
+        if (visible) scope.launch {
             attachmentError = null
             readingAttachments = true
             runCatching { readAttachment(uri) }
@@ -628,6 +678,8 @@ private fun ChatInputDialog(
                     deleteCapturedPhoto(context, uri.toString())
                 }
             readingAttachments = false
+        } else {
+            deleteCapturedPhoto(context, uri.toString())
         }
     }
     val camera = rememberWearCameraCapture(
@@ -643,14 +695,16 @@ private fun ChatInputDialog(
         SwipeBackGuard.lock()
         onDispose { SwipeBackGuard.unlock() }
     }
-    val inputBusy = recording || transcribing || readingAttachments || restoringDraft
-    val canSend = !inputBusy && (draft.text.isNotBlank() || draft.attachments.isNotEmpty())
+    val inputBusy = !visible || recording || transcribing || readingAttachments || restoringDraft
+    val canSend = visible && !submitted && !inputBusy && (draft.text.isNotBlank() || draft.attachments.isNotEmpty())
     val submit = {
-        if (canSend) {
+        if (canSend && !submitted) {
+            submitted = true
             onSend(draft.text.trim(), draft.attachments)
         }
     }
-    val requestVoiceInput: () -> Unit = {
+    val requestVoiceInput: () -> Unit = requestVoice@{
+        if (!visible) return@requestVoice
         if (transcriptionConfig.engine == TranscriptionEngine.SYSTEM) {
             val available = runCatching {
                 SpeechRecognizer.isRecognitionAvailable(context)
@@ -693,20 +747,9 @@ private fun ChatInputDialog(
             recordPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    Dialog(
-        visible = visible,
-        onDismissRequest = {
-            if (imagePicker.isActive) {
-                imagePicker.dismiss()
-            } else {
-                if (recording) cancelRecording()
-                onDismiss()
-            }
-        },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        LaunchedEffect(imagePicker.isActive, autoFocusInput) {
-            if (autoFocusInput && !imagePicker.isActive && !inputFocusedOnce) {
+    run {
+        LaunchedEffect(visible, imagePicker.isActive, autoFocusInput) {
+            if (visible && autoFocusInput && !imagePicker.isActive && !inputFocusedOnce) {
                 delay(200)
                 focusRequester.requestFocus()
                 inputFocusedOnce = true
@@ -773,7 +816,7 @@ private fun ChatInputDialog(
                                                 icon = if (recording) Icons.Default.Stop
                                                 else Icons.Default.Mic,
                                                 label = if (recording) "停止并转写" else "语音输入",
-                                                enabled = !transcribing && !readingAttachments,
+                                                enabled = visible && !transcribing && !readingAttachments,
                                                 onClick = requestVoiceInput
                                             )
                                         )
@@ -923,25 +966,14 @@ private fun ChatInputDialog(
                 }
         }
     }
-    if (imagePicker.isActive) {
-        Dialog(
-            visible = true,
-            onDismissRequest = { imagePicker.dismiss() },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                WearImagePickerOverlay(state = imagePicker, onImageSelected = addImage)
-            }
-        }
-    }
-    voiceError?.let { message ->
-        WearNoticeDialog(
-            visible = true,
-            title = "语音输入",
-            message = message,
-            onDismiss = { voiceError = null }
-        )
-    }
+    WearImagePickerDialog(state = imagePicker, onImageSelected = addImage)
+    val notice = moye.wear.wraive.ui.components.rememberDialogSession(voiceError != null, voiceError)
+    WearNoticeDialog(
+        visible = voiceError != null,
+        title = "语音输入",
+        message = notice.value.orEmpty(),
+        onDismiss = { voiceError = null }
+    )
 }
 
 internal data class ComposerAction(

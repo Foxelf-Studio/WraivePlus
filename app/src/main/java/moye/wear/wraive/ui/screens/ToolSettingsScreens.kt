@@ -27,6 +27,7 @@ import moye.wear.wraive.model.SearchProviderConfig
 import moye.wear.wraive.model.SearchProviderType
 import moye.wear.wraive.model.WorldBookEntry
 import moye.wear.wraive.ui.components.FullScreenEditor
+import moye.wear.wraive.ui.components.rememberDialogSession
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearSelectionField
@@ -84,24 +85,26 @@ private fun SearchEditor(
     onSave: (SearchProviderConfig) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var name by remember(original?.id, visible) { mutableStateOf(original?.name.orEmpty()) }
-    var type by remember(original?.id, visible) {
-        mutableStateOf(if (original == null) SearchProviderType.DUCKDUCKGO else original.type)
+    val session = rememberDialogSession(visible, original to onDelete)
+    val (editorOriginal, editorOnDelete) = session.value
+    var name by remember(session.revision) { mutableStateOf(editorOriginal?.name.orEmpty()) }
+    var type by remember(session.revision) {
+        mutableStateOf(if (editorOriginal == null) SearchProviderType.DUCKDUCKGO else editorOriginal.type)
     }
-    var baseUrl by remember(original?.id, visible) {
-        mutableStateOf(original?.baseUrl.orEmpty())
+    var baseUrl by remember(session.revision) {
+        mutableStateOf(editorOriginal?.baseUrl.orEmpty())
     }
-    var apiKey by remember(original?.id, visible) { mutableStateOf(original?.apiKey.orEmpty()) }
-    var limit by remember(original?.id, visible) {
-        mutableStateOf((original?.resultLimit ?: 5).toString())
+    var apiKey by remember(session.revision) { mutableStateOf(editorOriginal?.apiKey.orEmpty()) }
+    var limit by remember(session.revision) {
+        mutableStateOf((editorOriginal?.resultLimit ?: 5).toString())
     }
-    var headers by remember(original?.id, visible) {
-        mutableStateOf(gson.toJson(original?.customHeaders ?: emptyMap<String, String>()))
+    var headers by remember(session.revision) {
+        mutableStateOf(gson.toJson(editorOriginal?.customHeaders ?: emptyMap<String, String>()))
     }
-    var error by remember(original?.id, visible) { mutableStateOf<String?>(null) }
+    var error by remember(session.revision) { mutableStateOf<String?>(null) }
     FullScreenEditor(
         visible = visible,
-        title = original?.name ?: "添加搜索服务",
+        title = editorOriginal?.name ?: "添加搜索服务",
         onDismiss = onDismiss,
         saveEnabled = type != null,
         onSave = {
@@ -109,7 +112,7 @@ private fun SearchEditor(
                 val headerType = object : TypeToken<Map<String, String>>() {}.type
                 onSave(
                     SearchProviderConfig(
-                        id = original?.id ?: UUID.randomUUID().toString(),
+                        id = editorOriginal?.id ?: UUID.randomUUID().toString(),
                         name = name.trim().ifBlank { type.displayName() },
                         type = type,
                         baseUrl = baseUrl.trim(),
@@ -131,7 +134,7 @@ private fun SearchEditor(
         item { WearTextField(limit, { limit = it }, "结果数量") }
         item { WearTextField(headers, { headers = it }, "自定义请求头 JSON", maxLines = 5) }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        onDelete?.let { action ->
+        editorOnDelete?.let { action ->
             item {
                 WearActionButton(
                     "删除搜索服务",
@@ -198,21 +201,23 @@ private fun McpEditor(
     onSave: (McpServerConfig) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var name by remember(original?.id, visible) { mutableStateOf(original?.name.orEmpty()) }
-    var url by remember(original?.id, visible) { mutableStateOf(original?.url.orEmpty()) }
-    var transport by remember(original?.id, visible) {
-        mutableStateOf(original?.transport ?: McpTransport.STREAMABLE_HTTP)
+    val session = rememberDialogSession(visible, original to onDelete)
+    val (editorOriginal, editorOnDelete) = session.value
+    var name by remember(session.revision) { mutableStateOf(editorOriginal?.name.orEmpty()) }
+    var url by remember(session.revision) { mutableStateOf(editorOriginal?.url.orEmpty()) }
+    var transport by remember(session.revision) {
+        mutableStateOf(editorOriginal?.transport ?: McpTransport.STREAMABLE_HTTP)
     }
-    var timeout by remember(original?.id, visible) {
-        mutableStateOf((original?.timeoutSeconds ?: 30).toString())
+    var timeout by remember(session.revision) {
+        mutableStateOf((editorOriginal?.timeoutSeconds ?: 30).toString())
     }
-    var headers by remember(original?.id, visible) {
-        mutableStateOf(gson.toJson(original?.headers ?: emptyMap<String, String>()))
+    var headers by remember(session.revision) {
+        mutableStateOf(gson.toJson(editorOriginal?.headers ?: emptyMap<String, String>()))
     }
-    var error by remember(original?.id, visible) { mutableStateOf<String?>(null) }
+    var error by remember(session.revision) { mutableStateOf<String?>(null) }
     FullScreenEditor(
         visible = visible,
-        title = original?.name ?: "添加 MCP",
+        title = editorOriginal?.name ?: "添加 MCP",
         onDismiss = onDismiss,
         saveEnabled = url.isNotBlank(),
         onSave = {
@@ -220,7 +225,7 @@ private fun McpEditor(
                 val headerType = object : TypeToken<Map<String, String>>() {}.type
                 onSave(
                     McpServerConfig(
-                        id = original?.id ?: UUID.randomUUID().toString(),
+                        id = editorOriginal?.id ?: UUID.randomUUID().toString(),
                         name = name.trim().ifBlank { "MCP" },
                         url = url.trim(),
                         transport = transport,
@@ -240,7 +245,7 @@ private fun McpEditor(
         item { WearTextField(timeout, { timeout = it }, "超时秒数") }
         item { WearTextField(headers, { headers = it }, "自定义请求头 JSON", maxLines = 5) }
         error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        onDelete?.let { action ->
+        editorOnDelete?.let { action ->
             item {
                 WearActionButton("删除 MCP", action, icon = Icons.Default.Delete, primary = true)
             }
@@ -297,11 +302,13 @@ private fun MemoryEditor(
     onSave: (MemoryEntry) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var content by remember(original?.id, visible) { mutableStateOf(original?.content.orEmpty()) }
-    var category by remember(original?.id, visible) {
-        mutableStateOf(original?.effectiveCategory ?: MemoryCategory.IDENTITY)
+    val session = rememberDialogSession(visible, original to onDelete)
+    val (editorOriginal, editorOnDelete) = session.value
+    var content by remember(session.revision) { mutableStateOf(editorOriginal?.content.orEmpty()) }
+    var category by remember(session.revision) {
+        mutableStateOf(editorOriginal?.effectiveCategory ?: MemoryCategory.IDENTITY)
     }
-    var assistantId by remember(original?.id, visible) { mutableStateOf(original?.assistantId) }
+    var assistantId by remember(session.revision) { mutableStateOf(editorOriginal?.assistantId) }
     FullScreenEditor(
         visible = visible,
         title = "记忆",
@@ -310,11 +317,11 @@ private fun MemoryEditor(
         onSave = {
             onSave(
                 MemoryEntry(
-                    id = original?.id ?: UUID.randomUUID().toString(),
+                    id = editorOriginal?.id ?: UUID.randomUUID().toString(),
                     assistantId = assistantId,
                     category = category,
                     content = content.trim(),
-                    createdAt = original?.createdAt ?: System.currentTimeMillis(),
+                    createdAt = editorOriginal?.createdAt ?: System.currentTimeMillis(),
                     updatedAt = System.currentTimeMillis()
                 )
             )
@@ -330,7 +337,7 @@ private fun MemoryEditor(
                 optionLabel = { id -> assistants.firstOrNull { it.id == id }?.name ?: "全局" })
         }
         item { WearTextField(content, { content = it }, "记忆内容", maxLines = 10) }
-        onDelete?.let { action ->
+        editorOnDelete?.let { action ->
             item { WearActionButton("删除记忆", action, icon = Icons.Default.Delete, primary = true) }
         }
     }
@@ -381,23 +388,25 @@ private fun WorldBookEditor(
     onSave: (WorldBookEntry) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var book by remember(original?.id, visible) { mutableStateOf(original?.bookId.orEmpty()) }
-    var title by remember(original?.id, visible) { mutableStateOf(original?.title.orEmpty()) }
-    var keywords by remember(original?.id, visible) {
-        mutableStateOf(original?.keywords?.joinToString(", ").orEmpty())
+    val session = rememberDialogSession(visible, original to onDelete)
+    val (editorOriginal, editorOnDelete) = session.value
+    var book by remember(session.revision) { mutableStateOf(editorOriginal?.bookId.orEmpty()) }
+    var title by remember(session.revision) { mutableStateOf(editorOriginal?.title.orEmpty()) }
+    var keywords by remember(session.revision) {
+        mutableStateOf(editorOriginal?.keywords?.joinToString(", ").orEmpty())
     }
-    var content by remember(original?.id, visible) { mutableStateOf(original?.content.orEmpty()) }
-    var priority by remember(original?.id, visible) {
-        mutableStateOf((original?.priority ?: 0).toString())
+    var content by remember(session.revision) { mutableStateOf(editorOriginal?.content.orEmpty()) }
+    var priority by remember(session.revision) {
+        mutableStateOf((editorOriginal?.priority ?: 0).toString())
     }
     FullScreenEditor(
         visible,
-        original?.title ?: "世界书条目",
+        editorOriginal?.title ?: "世界书条目",
         onDismiss,
         onSave = {
             onSave(
                 WorldBookEntry(
-                    id = original?.id ?: UUID.randomUUID().toString(),
+                    id = editorOriginal?.id ?: UUID.randomUUID().toString(),
                     bookId = book.trim().ifBlank { "默认世界书" },
                     title = title.trim().ifBlank { "条目" },
                     keywords = keywords.split(',', '，').map(String::trim).filter(String::isNotBlank),
@@ -413,7 +422,7 @@ private fun WorldBookEditor(
         item { WearTextField(keywords, { keywords = it }, "触发关键词，逗号分隔", maxLines = 4) }
         item { WearTextField(content, { content = it }, "注入内容", maxLines = 10) }
         item { WearTextField(priority, { priority = it }, "优先级") }
-        onDelete?.let { action ->
+        editorOnDelete?.let { action ->
             item { WearActionButton("删除条目", action, icon = Icons.Default.Delete, primary = true) }
         }
     }
@@ -467,21 +476,23 @@ private fun QuickPhraseEditor(
     onSave: (QuickPhrase) -> Unit,
     onDelete: (() -> Unit)?
 ) {
-    var title by remember(original?.id, visible) { mutableStateOf(original?.title.orEmpty()) }
-    var content by remember(original?.id, visible) { mutableStateOf(original?.content.orEmpty()) }
-    var assistantId by remember(original?.id, visible) { mutableStateOf(original?.assistantId) }
+    val session = rememberDialogSession(visible, original to onDelete)
+    val (editorOriginal, editorOnDelete) = session.value
+    var title by remember(session.revision) { mutableStateOf(editorOriginal?.title.orEmpty()) }
+    var content by remember(session.revision) { mutableStateOf(editorOriginal?.content.orEmpty()) }
+    var assistantId by remember(session.revision) { mutableStateOf(editorOriginal?.assistantId) }
     FullScreenEditor(
         visible,
-        original?.title ?: "快捷短语",
+        editorOriginal?.title ?: "快捷短语",
         onDismiss,
         onSave = {
             onSave(
                 QuickPhrase(
-                    id = original?.id ?: UUID.randomUUID().toString(),
+                    id = editorOriginal?.id ?: UUID.randomUUID().toString(),
                     title = title.trim().ifBlank { content.take(12) },
                     content = content.trim(),
                     assistantId = assistantId,
-                    sortOrder = original?.sortOrder ?: 0
+                    sortOrder = editorOriginal?.sortOrder ?: 0
                 )
             )
         },
@@ -494,7 +505,7 @@ private fun QuickPhraseEditor(
                 onSelect = { assistantId = it },
                 optionLabel = { id -> assistants.firstOrNull { it.id == id }?.name ?: "所有助手" })
         }
-        onDelete?.let { action ->
+        editorOnDelete?.let { action ->
             item { WearActionButton("删除短语", action, icon = Icons.Default.Delete, primary = true) }
         }
     }

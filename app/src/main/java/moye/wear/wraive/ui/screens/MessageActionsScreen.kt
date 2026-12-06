@@ -45,6 +45,7 @@ fun MessageActionsScreen(
     onDelete: () -> Unit
 ) {
     var editing by remember { mutableStateOf(false) }
+    var pendingEdit by remember(message.id) { mutableStateOf<String?>(null) }
     var editedText by remember(message.id) { mutableStateOf(message.content) }
     var showHtml by remember(message.id) { mutableStateOf(false) }
     var confirmingDelete by remember(message.id) { mutableStateOf(false) }
@@ -120,8 +121,14 @@ fun MessageActionsScreen(
         onDismiss = { editing = false },
         saveEnabled = editedText.isNotBlank(),
         onSave = {
-            onEdit(editedText)
+            pendingEdit = editedText
             editing = false
+        },
+        onClosed = {
+            pendingEdit?.let { text ->
+                pendingEdit = null
+                onEdit(text)
+            }
         }
     ) {
         item { WearTextField(editedText, { editedText = it }, "内容", maxLines = 12) }

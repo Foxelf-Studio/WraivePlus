@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import coil.compose.AsyncImage
@@ -121,6 +123,30 @@ fun rememberWearImagePicker(onImageSelected: (Uri) -> Unit): WearImagePickerStat
         }
     }
     return state
+}
+
+@Composable
+internal fun WearImagePickerDialog(state: WearImagePickerState, onImageSelected: (Uri) -> Unit) {
+    var retainedStage by remember { mutableStateOf(state.stage) }
+    if (state.isActive) retainedStage = state.stage
+    Dialog(
+        visible = state.isActive,
+        onDismissRequest = state::dismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        // Keep the last active screen while the picker animates out. CLOSED must
+        // not blank the outgoing content on its first exit frame.
+        when (retainedStage) {
+            ImagePickerStage.GALLERY -> WearImageGalleryScreen(state) { uri ->
+                if (state.isActive) {
+                    state.dismiss()
+                    onImageSelected(uri)
+                }
+            }
+            ImagePickerStage.DENIED -> WearImagePermissionScreen(state)
+            ImagePickerStage.CLOSED -> Unit
+        }
+    }
 }
 
 @Composable
