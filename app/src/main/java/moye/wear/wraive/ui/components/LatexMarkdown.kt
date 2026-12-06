@@ -65,7 +65,6 @@ internal fun latexSourceSpans(source: String): List<LatexSourceSpan> {
     return spans
 }
 
-private val cjk = Regex("[\\u3400-\\u9FFF\\uF900-\\uFAFF]")
 private val fractionCommandAliases = Regex("""\\(?:dfrac|tfrac|cfrac)\b""")
 private val absoluteValueAliases = Regex("""\\(?:lvert|rvert)\b""")
 private val fractionPattern = Regex("""\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}""")
@@ -113,6 +112,14 @@ private val symbols = listOf(
     "\\cdot" to "·",
     "\\degree" to "°",
     "\\circ" to "°",
+    "\\theta" to "θ",
+    "\\cos" to "cos",
+    "\\sin" to "sin",
+    "\\tan" to "tan",
+    "\\left" to "",
+    "\\right" to "",
+    "\\lvert" to "|",
+    "\\rvert" to "|",
     "\\%" to "%",
     "\\," to " ",
     "\\;" to " ",
@@ -121,16 +128,19 @@ private val symbols = listOf(
     "\\ " to " "
 )
 
-/**
- * JLatexMath rasterises CJK through a low-resolution fallback, so Chinese inside
- * a formula renders as grey blocks. Formulas that mix Chinese are flattened to
- * the body font instead: commands become Unicode, sub/superscripts use the
- * Unicode forms.
- */
+private val plainSymbols = symbols.toMap()
+private val plainCommand = Regex("""\\(?:[A-Za-z]+|[^A-Za-z])""")
+
+// Match a complete TeX control sequence. Replacing command prefixes corrupts
+// \\left into ≤ft and \\rightarrow into a partial \\right replacement.
+private fun replacePlainSymbols(text: String): String =
+    plainCommand.replace(text) { plainSymbols[it.value] ?: it.value }
+
+/** Plain-text fallback only for LaTeX the model left outside math delimiters. */
 internal fun latexToPlainText(formula: String): String {
     var text = fractionCommandAliases.replace(formula) { "\\frac" }
     repeat(3) {
-        text = fractionPattern.replace(text) { "($1)/($2)" }
+        text = fractionPattern.replace(text) { "(${it.groupValues[1]})/(${it.groupValues[2]})" }
     }
     repeat(3) {
         text = text.replace(
@@ -138,7 +148,7 @@ internal fun latexToPlainText(formula: String): String {
             "$1"
         )
     }
-    symbols.forEach { (command, symbol) -> text = text.replace(command, symbol) }
+    text = replacePlainSymbols(text)
     text = text.replace(Regex("""\\(?:left|right)\b"""), "")
     text = text.replace(Regex("""_\{([^{}]*)\}|_(\w)""")) { match ->
         val value = match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()
@@ -181,14 +191,10 @@ internal fun normalizeLatexDelimiters(markdown: String, inlineOnly: Boolean = fa
         } else {
             val formula = normalizeFormula(rawFormula.trim())
             val display = span.display && !inlineOnly
-            when {
-                cjk.containsMatchIn(formula) -> {
-                    val plain = latexToPlainText(formula)
-                    out.append(if (display) "\n\u00A0\n$plain\n\u00A0\n" else plain)
-                }
-                display -> out.append("\n${'$'}${'$'}\n$formula\n${'$'}${'$'}\n")
-                else -> out.append("${'$'}${'$'}$formula${'$'}${'$'}")
-            }
+            // Chinese labels (including subscripts) are part of the formula, not
+            // a reason to flatten its fractions, vectors and trigonometric terms.
+            if (display) out.append("\n${'$'}${'$'}\n$formula\n${'$'}${'$'}\n")
+            else out.append("${'$'}${'$'}$formula${'$'}${'$'}")
         }
         cursor = span.end
     }
@@ -228,12 +234,12 @@ private fun normalizeBareSegment(segment: String): String {
 internal fun convertBareLatex(text: String): String {
     var result = fractionCommandAliases.replace(text) { "\\frac" }
     repeat(3) {
-        result = fractionPattern.replace(result) { "($1)/($2)" }
+        result = fractionPattern.replace(result) { "(${it.groupValues[1]})/(${it.groupValues[2]})" }
         result = result.replace(bareCommands) { match ->
             latexToPlainText(match.groupValues[1])
         }
     }
-    symbols.forEach { (command, symbol) -> result = result.replace(command, symbol) }
+    result = replacePlainSymbols(result)
     result = result.replace(Regex("""\^\{([^{}]*)\}|\^([+\-−]?\d+|[+\-−]|[A-Za-z])""")) { match ->
         val value = match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()
         value.map { superscripts[it] ?: it }.joinToString("")
