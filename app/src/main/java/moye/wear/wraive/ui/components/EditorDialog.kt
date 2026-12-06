@@ -10,12 +10,19 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AlertDialog
+import androidx.wear.compose.material3.AlertDialogContent
 import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.EdgeButton
@@ -25,6 +32,21 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import moye.wear.wraive.ui.tr
 
+/** A new editor session starts on opening, never on the closing animation frame. */
+internal data class DialogSession<T>(val value: T, val revision: Int)
+
+private class DialogSessionHolder<T>(var session: DialogSession<T>, var wasVisible: Boolean)
+
+@Composable
+internal fun <T> rememberDialogSession(visible: Boolean, value: T): DialogSession<T> {
+    val holder = remember { DialogSessionHolder(DialogSession(value, 0), false) }
+    if (visible && !holder.wasVisible) {
+        holder.session = DialogSession(value, holder.session.revision + 1)
+    }
+    holder.wasVisible = visible
+    return holder.session
+}
+
 /** Single-button dialog for messages the user only needs to acknowledge. */
 @Composable
 fun WearNoticeDialog(
@@ -33,9 +55,8 @@ fun WearNoticeDialog(
     message: String,
     onDismiss: () -> Unit
 ) {
-    if (!visible) return
     AlertDialog(
-        visible = true,
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text(tr(title)) },
         text = { Text(tr(message), color = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -56,28 +77,43 @@ fun ConfirmActionDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
-        visible = visible,
-        onDismissRequest = onDismiss,
-        title = { Text(tr(title)) },
-        text = { Text(tr(message), color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        confirmButton = {
-            AlertDialogDefaults.ConfirmButton(
-                onClick = onConfirm,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                )
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = tr(confirmLabel))
-            }
-        },
-        dismissButton = {
-            AlertDialogDefaults.DismissButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = tr("取消"))
+    val session = rememberDialogSession(visible, Triple(title, message, confirmLabel))
+    val (shownTitle, shownMessage, shownConfirmLabel) = session.value
+    var confirming by remember(session.revision) { mutableStateOf(false) }
+    val confirmAction = rememberUpdatedState(onConfirm)
+    Dialog(visible = visible && !confirming,
+        onDismissRequest = { if (!confirming) onDismiss() }) {
+        // Destructive actions can remove this entire route. Run them only once
+        // the confirmation's own exit transition has actually completed.
+        DisposableEffect(Unit) {
+            onDispose {
+                if (confirming) {
+                    confirming = false
+                    confirmAction.value()
+                }
             }
         }
-    )
+        AlertDialogContent(
+            title = { Text(tr(shownTitle)) },
+            text = { Text(tr(shownMessage), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            confirmButton = {
+                AlertDialogDefaults.ConfirmButton(
+                    onClick = { if (visible && !confirming) confirming = true },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = tr(shownConfirmLabel))
+                }
+            },
+            dismissButton = {
+                AlertDialogDefaults.DismissButton(onClick = { if (!confirming) onDismiss() }) {
+                    Icon(Icons.Default.Close, contentDescription = tr("取消"))
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -87,22 +123,29 @@ fun FullScreenEditor(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     saveEnabled: Boolean = true,
+    onClosed: () -> Unit = {},
     content: WearFisheyeScope.() -> Unit
 ) {
+    val afterClose = rememberUpdatedState(onClosed)
+    val isVisible = rememberUpdatedState(visible)
     Dialog(visible = visible, onDismissRequest = onDismiss) {
+        // This content is disposed by Wear Dialog only AFTER its exit transition.
+        // A parent route disappearing while still open is not a completed close.
+        DisposableEffect(Unit) { onDispose { if (!isVisible.value) afterClose.value() } }
         WearListScreen(
             title = title,
             edgeButton = {
                 EdgeButton(
-                    onClick = onSave,
-                    enabled = saveEnabled,
+                    onClick = { if (visible) onSave() },
+                    enabled = saveEnabled && visible,
                     modifier = Modifier.hapticTap(saveEnabled)
                 ) { Text(tr("保存")) }
             }
         ) {
             content()
             item(key = "editor-cancel") {
-                WearActionButton("取消", onDismiss, icon = Icons.Default.Close)
+                WearActionButton("取消", { if (visible) onDismiss() }, icon = Icons.Default.Close,
+                    enabled = visible)
             }
         }
     }

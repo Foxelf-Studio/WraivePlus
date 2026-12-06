@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,16 +63,27 @@ private fun rememberWearFilePickerLauncher(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) onFilesSelected(uris)
         }
-    requestedTypes?.let { mimeTypes ->
-        WearFilePickerDialog(
-            mimeTypes = mimeTypes,
-            multiple = multiple,
-            onDismiss = { requestedTypes = null },
-            onFilesSelected = {
-                requestedTypes = null
-                onFilesSelected(it)
-            }
-        )
+    val pickerSession = rememberDialogSession(requestedTypes != null, requestedTypes)
+    pickerSession.value?.let { mimeTypes ->
+        key(pickerSession.revision) {
+            var completed by remember { mutableStateOf(false) }
+            WearFilePickerDialog(
+                visible = requestedTypes != null,
+                mimeTypes = mimeTypes,
+                multiple = multiple,
+                onDismiss = {
+                    completed = true
+                    requestedTypes = null
+                },
+                onFilesSelected = { files ->
+                    if (requestedTypes != null && !completed) {
+                        completed = true
+                        requestedTypes = null
+                        onFilesSelected(files)
+                    }
+                }
+            )
+        }
     }
     return WearFilePickerLauncher { types ->
         // Wear OS cannot grant all-files access, so go straight to the system picker.
@@ -80,13 +92,14 @@ private fun rememberWearFilePickerLauncher(
                 if (multiple) directMulti.launch(types) else directSingle.launch(types)
             }
         } else {
-            requestedTypes = types
+            requestedTypes = types.copyOf()
         }
     }
 }
 
 @Composable
 private fun WearFilePickerDialog(
+    visible: Boolean,
     mimeTypes: Array<String>,
     multiple: Boolean,
     onDismiss: () -> Unit,
@@ -114,7 +127,7 @@ private fun WearFilePickerDialog(
         }.onFailure { error = "此设备无法打开系统文件选择器" }
         Unit
     }
-    Dialog(visible = true, onDismissRequest = onDismiss) {
+    Dialog(visible = visible, onDismissRequest = onDismiss) {
         if (storageGranted) {
             LocalFilePicker(
                 root = remember { Environment.getExternalStorageDirectory() },

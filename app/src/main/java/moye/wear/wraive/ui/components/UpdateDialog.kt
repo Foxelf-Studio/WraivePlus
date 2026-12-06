@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -28,18 +30,29 @@ fun UpdateNoticeDialog(
     notes: String,
     onOpenAbout: () -> Unit,
     onIgnore: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    visible: Boolean = true,
+    onClosed: () -> Unit = {}
 ) {
+    val afterClose = rememberUpdatedState(onClosed)
+    val isVisible = rememberUpdatedState(visible)
+    val session = rememberDialogSession(visible, version to notes)
+    val (shownVersion, shownNotes) = session.value
     Dialog(
-        visible = true,
+        visible = visible,
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        WearListScreen(title = "发现新版本 v$version", modifier = Modifier.fillMaxSize()) {
-            if (notes.isNotBlank()) {
+        DisposableEffect(Unit) { onDispose { if (!isVisible.value) afterClose.value() } }
+        WearListScreen(
+            title = "发现新版本 v$shownVersion",
+            modifier = Modifier.fillMaxSize(),
+            edgeButton = { WearBackButton(onDismiss) }
+        ) {
+            if (shownNotes.isNotBlank()) {
                 item {
                     Text(
-                        text = notes.lineSequence().take(4).joinToString("\n").take(400),
+                        text = shownNotes.lineSequence().take(4).joinToString("\n").take(400),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -69,19 +82,26 @@ fun UpdateDownloadDialog(
     error: String?,
     onDownload: (UpdateSource) -> Unit,
     onOpenPage: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    visible: Boolean = true
 ) {
     val context = LocalContext.current
+    val session = rememberDialogSession(visible, info)
+    val shownInfo = session.value
     Dialog(
-        visible = true,
+        visible = visible,
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        WearListScreen(title = "更新 v${info.version}", modifier = Modifier.fillMaxSize()) {
-            if (info.notes.isNotBlank()) {
+        WearListScreen(
+            title = "更新 v${shownInfo.version}",
+            modifier = Modifier.fillMaxSize(),
+            edgeButton = { WearBackButton(onDismiss) }
+        ) {
+            if (shownInfo.notes.isNotBlank()) {
                 item {
                     Text(
-                        text = info.notes.lineSequence().take(5).joinToString("\n").take(500),
+                        text = shownInfo.notes.lineSequence().take(5).joinToString("\n").take(500),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -89,7 +109,7 @@ fun UpdateDownloadDialog(
                 }
             }
             UpdateSource.entries.forEach { source ->
-                val release = info.releaseFor(source)
+                val release = shownInfo.releaseFor(source)
                 item(key = "source-${source.name}") {
                     when {
                         release?.apkUrl != null -> WearActionButton(
@@ -112,7 +132,7 @@ fun UpdateDownloadDialog(
                             onClick = { onOpenPage(release.pageUrl) }
                         )
                         else -> WearActionButton(
-                            label = "${source.label} 暂无 v${info.version}",
+                            label = "${source.label} 暂无 v${shownInfo.version}",
                             secondary = "该来源尚未发布此版本",
                             enabled = false,
                             onClick = {}

@@ -160,21 +160,29 @@ fun AppNavigation(graph: AppGraph) {
             pendingUpdate = info
         }
     }
-    pendingUpdate?.let { info ->
-        UpdateNoticeDialog(
-            version = info.version,
-            notes = info.notes,
-            onOpenAbout = {
-                pendingUpdate = null
-                navController.navigate(Routes.ABOUT)
-            },
-            onIgnore = {
+    var openAboutAfterUpdateExit by remember { mutableStateOf(false) }
+    UpdateNoticeDialog(
+        visible = pendingUpdate != null,
+        version = pendingUpdate?.version.orEmpty(),
+        notes = pendingUpdate?.notes.orEmpty(),
+        onOpenAbout = {
+            openAboutAfterUpdateExit = true
+            pendingUpdate = null
+        },
+        onIgnore = {
+            pendingUpdate?.let { info ->
                 graph.preferences.update { it.copy(ignoredUpdateVersion = info.version) }
-                pendingUpdate = null
-            },
-            onDismiss = { pendingUpdate = null }
-        )
-    }
+            }
+            pendingUpdate = null
+        },
+        onDismiss = { pendingUpdate = null },
+        onClosed = {
+            if (openAboutAfterUpdateExit) {
+                openAboutAfterUpdateExit = false
+                navController.navigate(Routes.ABOUT)
+            }
+        }
+    )
     val temporaryConversations = remember { mutableStateMapOf<String, Conversation>() }
     // Keep each conversation's list state above the NavHost so entering message actions
     // cannot destroy the scroll anchor.

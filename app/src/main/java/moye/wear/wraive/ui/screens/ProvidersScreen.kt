@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import moye.wear.wraive.model.availableApiKeys
 import moye.wear.wraive.ui.components.ConfirmActionDialog
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.FullScreenEditor
+import moye.wear.wraive.ui.components.rememberDialogSession
 import moye.wear.wraive.ui.components.WearSelectionField
 import moye.wear.wraive.ui.components.WearCheckboxButton
 import moye.wear.wraive.ui.components.WearTextField
@@ -56,6 +59,13 @@ fun ProvidersScreen(
 ) {
     var showNew by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
+    var pendingCreate by remember { mutableStateOf<ProviderConfig?>(null) }
+    val createAfterExit: () -> Unit = {
+        pendingCreate?.let { created ->
+            pendingCreate = null
+            onCreate(created)
+        }
+    }
     WearListScreen("模型供应商") {
         item {
             WearActionButton("添加供应商", { showNew = true },
@@ -78,22 +88,24 @@ fun ProvidersScreen(
     }
     ProviderEditorDialog(
         visible = showNew,
-        original = null,
+        sourceOriginal = null,
         gson = gson,
         onDismiss = { showNew = false },
         onSave = {
+            pendingCreate = it
             showNew = false
-            onCreate(it)
-        }
+        },
+        onClosed = createAfterExit
     )
     ImportProviderDialog(
         visible = showImport,
         shareCodec = shareCodec,
         onDismiss = { showImport = false },
         onImport = {
+            pendingCreate = it.copy(id = java.util.UUID.randomUUID().toString())
             showImport = false
-            onCreate(it.copy(id = java.util.UUID.randomUUID().toString()))
-        }
+        },
+        onClosed = createAfterExit
     )
 }
 
@@ -115,6 +127,7 @@ fun ProviderDetailsScreen(
     var confirmingDelete by remember(provider.id) { mutableStateOf(false) }
     var addingModel by remember(provider.id) { mutableStateOf(false) }
     var editingModel by remember(provider.id) { mutableStateOf<ModelConfig?>(null) }
+    var pendingModelSave by remember(provider.id) { mutableStateOf<ModelConfig?>(null) }
     WearListScreen(provider.name) {
         item(key = "configuration") {
             WearActionButton("供应商配置", { editing = true }, icon = Icons.Default.Tune)
@@ -152,7 +165,7 @@ fun ProviderDetailsScreen(
     }
     ProviderEditorDialog(
         visible = editing,
-        original = provider,
+        sourceOriginal = provider,
         gson = gson,
         onDismiss = { editing = false },
         onSave = {
@@ -160,7 +173,7 @@ fun ProviderDetailsScreen(
             editing = false
         }
     )
-    if (sharing) ProviderShareDialog(provider, shareCodec) { sharing = false }
+    ProviderShareDialog(sharing, provider, shareCodec) { sharing = false }
     ConfirmActionDialog(
         visible = confirmingDelete,
         title = "删除供应商？",
@@ -173,16 +186,23 @@ fun ProviderDetailsScreen(
         }
     )
     ModelEditorDialog(
-        provider = provider.takeIf { addingModel || editingModel != null },
-        original = editingModel,
+        visible = addingModel || editingModel != null,
+        sourceProvider = provider,
+        sourceOriginal = editingModel,
         onDismiss = {
             addingModel = false
             editingModel = null
         },
         onSave = {
-            onSaveModel(it)
+            pendingModelSave = it
             addingModel = false
             editingModel = null
+        },
+        onClosed = {
+            pendingModelSave?.let { saved ->
+                pendingModelSave = null
+                onSaveModel(saved)
+            }
         },
         onDelete = editingModel?.let { model ->
             {
@@ -196,39 +216,42 @@ fun ProviderDetailsScreen(
 @Composable
 private fun ProviderEditorDialog(
     visible: Boolean,
-    original: ProviderConfig?,
+    sourceOriginal: ProviderConfig?,
     gson: Gson,
     onDismiss: () -> Unit,
-    onSave: (ProviderConfig) -> Unit
+    onSave: (ProviderConfig) -> Unit,
+    onClosed: () -> Unit = {}
 ) {
-    if (!visible) return
-    var protocol by remember(original?.id, visible) {
+    val session = rememberDialogSession(visible, sourceOriginal)
+    val original = session.value
+    var protocol by remember(session.revision) {
         mutableStateOf(original?.protocol ?: ProviderProtocol.OPENAI_CHAT)
     }
-    var name by remember(original?.id, visible) { mutableStateOf(original?.name.orEmpty()) }
-    var baseUrl by remember(original?.id, visible) {
+    var name by remember(session.revision) { mutableStateOf(original?.name.orEmpty()) }
+    var baseUrl by remember(session.revision) {
         mutableStateOf(original?.baseUrl ?: protocol.defaultBaseUrl())
     }
-    var apiKeys by remember(original?.id, visible) {
+    var apiKeys by remember(session.revision) {
         mutableStateOf(original?.availableApiKeys()?.joinToString("\n").orEmpty())
     }
-    var group by remember(original?.id, visible) { mutableStateOf(original?.group.orEmpty()) }
-    var keyRotation by remember(original?.id, visible) {
+    var group by remember(session.revision) { mutableStateOf(original?.group.orEmpty()) }
+    var keyRotation by remember(session.revision) {
         mutableStateOf(original?.keyRotation ?: KeyRotationStrategy.ROUND_ROBIN)
     }
-    var headers by remember(original?.id, visible) {
+    var headers by remember(session.revision) {
         mutableStateOf(gson.toJson(original?.customHeaders ?: emptyMap<String, String>()))
     }
-    var body by remember(original?.id, visible) {
+    var body by remember(session.revision) {
         mutableStateOf(gson.toJson(original?.customBody ?: emptyMap<String, Any?>()))
     }
-    var showAdvanced by remember(original?.id, visible) { mutableStateOf(false) }
-    var error by remember(original?.id, visible) { mutableStateOf<String?>(null) }
+    var showAdvanced by remember(session.revision) { mutableStateOf(false) }
+    var error by remember(session.revision) { mutableStateOf<String?>(null) }
     FullScreenEditor(
         visible = visible,
         title = original?.name ?: "添加供应商",
         onDismiss = onDismiss,
         saveEnabled = baseUrl.isNotBlank(),
+        onClosed = onClosed,
         onSave = {
             runCatching {
                 val parsedKeys = apiKeys.lineSequence().map(String::trim)
@@ -314,14 +337,17 @@ private fun ProviderEditorDialog(
 
 @Composable
 private fun ProviderShareDialog(
-    provider: ProviderConfig,
+    visible: Boolean,
+    sourceProvider: ProviderConfig,
     codec: ProviderShareCodec,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val shareText = remember(provider) { codec.encode(provider) }
-    var copied by remember { mutableStateOf(false) }
-    Dialog(visible = true, onDismissRequest = onDismiss) {
+    val session = rememberDialogSession(visible, sourceProvider)
+    val provider = session.value
+    val shareText = remember(session.revision) { codec.encode(provider) }
+    var copied by remember(session.revision) { mutableStateOf(false) }
+    Dialog(visible = visible, onDismissRequest = onDismiss) {
         WearListScreen(provider.name, edgeButton = {
             EdgeButton(onClick = onDismiss) { Text(tr("完成")) }
         }) {
@@ -376,19 +402,23 @@ private fun ImportProviderDialog(
     visible: Boolean,
     shareCodec: ProviderShareCodec,
     onDismiss: () -> Unit,
-    onImport: (ProviderConfig) -> Unit
+    onImport: (ProviderConfig) -> Unit,
+    onClosed: () -> Unit = {}
 ) {
-    if (!visible) return
+    val session = rememberDialogSession(visible, Unit)
     val context = LocalContext.current
-    var text by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var text by remember(session.revision) { mutableStateOf("") }
+    var error by remember(session.revision) { mutableStateOf<String?>(null) }
+    val afterClose = rememberUpdatedState(onClosed)
+    val isVisible = rememberUpdatedState(visible)
     Dialog(visible = visible, onDismissRequest = onDismiss) {
+        DisposableEffect(Unit) { onDispose { if (!isVisible.value) afterClose.value() } }
         WearListScreen("导入分享配置", edgeButton = {
             EdgeButton(onClick = {
-                runCatching { shareCodec.decode(text) }
+                if (visible) runCatching { shareCodec.decode(text) }
                     .onSuccess(onImport)
                     .onFailure { error = it.message ?: "导入失败" }
-            }, enabled = text.isNotBlank()) { Text(tr("导入")) }
+            }, enabled = visible && text.isNotBlank()) { Text(tr("导入")) }
         }) {
             item { WearTextField(text, { text = it }, "粘贴 Wraive+ 分享文本", 6) }
             item {
@@ -427,32 +457,36 @@ private fun ProviderProtocol.displayName(): String = when (this) {
 
 @Composable
 private fun ModelEditorDialog(
-    provider: ProviderConfig?,
-    original: ModelConfig?,
+    visible: Boolean,
+    sourceProvider: ProviderConfig,
+    sourceOriginal: ModelConfig?,
     onDismiss: () -> Unit,
     onSave: (ModelConfig) -> Unit,
-    onDelete: (() -> Unit)?
+    onDelete: (() -> Unit)?,
+    onClosed: () -> Unit
 ) {
-    if (provider == null) return
-    var id by remember(original?.id, provider.id) { mutableStateOf(original?.id.orEmpty()) }
-    var displayName by remember(original?.id, provider.id) {
+    val session = rememberDialogSession(visible, Triple(sourceProvider, sourceOriginal, onDelete))
+    val (provider, original, deleteAction) = session.value
+    var id by remember(session.revision) { mutableStateOf(original?.id.orEmpty()) }
+    var displayName by remember(session.revision) {
         mutableStateOf(original?.displayName.orEmpty())
     }
-    var contextTokens by remember(original?.id, provider.id) {
+    var contextTokens by remember(session.revision) {
         mutableStateOf((original?.maxContextTokens ?: 128_000).toString())
     }
-    var outputTokens by remember(original?.id, provider.id) {
+    var outputTokens by remember(session.revision) {
         mutableStateOf((original?.maxOutputTokens ?: 8_192).toString())
     }
-    var capabilities by remember(original?.id, provider.id) {
+    var capabilities by remember(session.revision) {
         mutableStateOf(original?.capabilities ?: setOf(ModelCapability.TEXT))
     }
-    var showAdvanced by remember(original?.id, provider.id) { mutableStateOf(false) }
-    var confirmingDelete by remember(original?.id, provider.id) { mutableStateOf(false) }
+    var showAdvanced by remember(session.revision) { mutableStateOf(false) }
+    var confirmingDelete by remember(session.revision) { mutableStateOf(false) }
     FullScreenEditor(
-        visible = true,
+        visible = visible,
         title = original?.displayName ?: "添加模型",
         onDismiss = onDismiss,
+        onClosed = onClosed,
         saveEnabled = id.isNotBlank(),
         onSave = {
             onSave(
@@ -521,13 +555,14 @@ private fun ModelEditorDialog(
                 }
             }
         }
-        onDelete?.let {
+        deleteAction?.let {
             item {
                 WearActionButton(
                     "删除模型",
-                    { confirmingDelete = true },
+                    { if (visible) confirmingDelete = true },
                     icon = Icons.Default.Delete,
-                    danger = true
+                    danger = true,
+                    enabled = visible
                 )
             }
         }
@@ -540,7 +575,7 @@ private fun ModelEditorDialog(
         onDismiss = { confirmingDelete = false },
         onConfirm = {
             confirmingDelete = false
-            onDelete?.invoke()
+            deleteAction?.invoke()
         }
     )
 }

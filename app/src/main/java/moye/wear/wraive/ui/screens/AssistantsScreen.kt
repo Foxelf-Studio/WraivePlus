@@ -58,6 +58,7 @@ fun AssistantsScreen(
     var editorVisible by remember { mutableStateOf(false) }
     var editorOriginal by remember { mutableStateOf<AssistantProfile?>(null) }
     var editorRevision by remember { mutableIntStateOf(0) }
+    var afterEditorClose by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun openEditor(assistant: AssistantProfile?) {
         editorOriginal = assistant
         editorRevision++
@@ -108,9 +109,14 @@ fun AssistantsScreen(
         worldBookEntries = worldBookEntries,
         gson = gson,
         onDismiss = { editorVisible = false },
-        onSave = {
-            onSave(it)
+        onSave = { saved ->
+            afterEditorClose = { onSave(saved) }
             editorVisible = false
+        },
+        onClosed = {
+            val action = afterEditorClose
+            afterEditorClose = null
+            action?.invoke()
         },
         onDelete = editorOriginal?.let { assistant ->
             {
@@ -119,8 +125,8 @@ fun AssistantsScreen(
             }
         },
         onOpenProviders = {
+            afterEditorClose = onOpenProviders
             editorVisible = false
-            onOpenProviders()
         }
     )
 }
@@ -139,7 +145,8 @@ private fun AssistantEditorDialog(
     onDismiss: () -> Unit,
     onSave: (AssistantProfile) -> Unit,
     onDelete: (() -> Unit)?,
-    onOpenProviders: () -> Unit
+    onOpenProviders: () -> Unit,
+    onClosed: () -> Unit
 ) {
     val readyProviders = providers.filter(ProviderConfig::enabled)
     val readyProviderIds = readyProviders.mapTo(mutableSetOf(), ProviderConfig::id)
@@ -212,6 +219,7 @@ private fun AssistantEditorDialog(
         visible = visible,
         title = original?.name ?: "创建助手",
         onDismiss = onDismiss,
+        onClosed = onClosed,
         saveEnabled = modelIsReady,
         onSave = {
             runCatching {
@@ -473,9 +481,10 @@ private fun AssistantEditorDialog(
                 item {
                     WearActionButton(
                         "删除助手",
-                        { confirmingDelete = true },
+                        { if (visible) confirmingDelete = true },
                         icon = Icons.Default.Delete,
-                        danger = true
+                        danger = true,
+                        enabled = visible
                     )
                 }
             }
