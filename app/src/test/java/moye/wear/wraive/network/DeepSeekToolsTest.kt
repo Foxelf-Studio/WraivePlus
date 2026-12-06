@@ -35,6 +35,35 @@ class DeepSeekToolsTest {
     )
 
     @Test
+    fun officialBaseUrlsIncludeTheAnthropicPathWithoutMatchingLookalikeHosts() {
+        val base = request(ProviderProtocol.ANTHROPIC).provider
+        listOf(
+            "https://api.deepseek.com",
+            "https://api.deepseek.com/",
+            "https://api.deepseek.com/v1",
+            "https://api.deepseek.com/anthropic",
+            "https://api.deepseek.com/anthropic/",
+            "https://api.deepseek.com/anthropic/v1",
+            "https://api.deepseek.com/anthropic/v1/"
+        ).forEach { url ->
+            val provider = base.copy(baseUrl = url)
+            assertTrue("Official base must be recognized: $url", provider.isOfficialDeepSeek())
+            assertEquals(url, listOf("deepseek_web_search", "deepseek_read_url"),
+                defaultDeepSeekTools(provider, "deepseek-flash").map { it.string("type") })
+        }
+        listOf(
+            "https://api.deepseek.com.example/anthropic",
+            "https://proxy.example/anthropic",
+            "https://proxy.example/api.deepseek.com/anthropic",
+            "https://api.deepseek.com@proxy.example/anthropic"
+        ).forEach { url ->
+            val provider = base.copy(baseUrl = url)
+            assertFalse("A proxy/lookalike must not match: $url", provider.isOfficialDeepSeek())
+            assertTrue(defaultDeepSeekTools(provider, "deepseek-flash").isEmpty())
+        }
+    }
+
+    @Test
     fun defaultsUseDocumentedModelAndEndpointCapabilities() {
         val request = request(ProviderProtocol.OPENAI_CHAT)
         for (model in listOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp")) {
