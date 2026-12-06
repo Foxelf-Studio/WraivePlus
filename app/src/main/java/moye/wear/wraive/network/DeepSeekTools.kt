@@ -8,6 +8,9 @@ import moye.wear.wraive.model.ProviderConfig
 import moye.wear.wraive.model.ProviderProtocol
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+// Both official bases use the same host: https://api.deepseek.com (OpenAI)
+// and https://api.deepseek.com/anthropic (Anthropic). Paths such as /v1 must
+// not change provider identity, and a lookalike or proxy host must not match.
 internal fun ProviderConfig.isOfficialDeepSeek(): Boolean =
     baseUrl.toHttpUrlOrNull()?.host == "api.deepseek.com"
 

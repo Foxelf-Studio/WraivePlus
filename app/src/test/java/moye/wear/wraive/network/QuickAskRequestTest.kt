@@ -68,6 +68,34 @@ class QuickAskRequestTest {
     }
 
     @Test
+    fun anthropicOfficialBasePathUsesTheSameQuickAskAndNormalModePolicy() {
+        listOf(
+            "https://api.deepseek.com/anthropic",
+            "https://api.deepseek.com/anthropic/",
+            "https://api.deepseek.com/anthropic/v1",
+            "https://api.deepseek.com/anthropic/v1/"
+        ).forEach { url ->
+            val base = request(ProviderProtocol.ANTHROPIC, reasoning = true).let {
+                it.copy(provider = it.provider.copy(baseUrl = url))
+            }
+            val definitions = listOf(function()) + nativeTools(base)
+            val quick = capture(base.copy(
+                forceDisableReasoning = true,
+                toolDefinitions = definitions,
+                assistant = base.assistant.copy(customBody = mapOf(
+                    "thinking" to mapOf("type" to "enabled", "budget_tokens" to 8192)
+                ))
+            ))
+            assertDisabled(ProviderProtocol.ANTHROPIC, quick, exactObject = true)
+            assertNativeOnly(quick, listOf("deepseek_web_search", "deepseek_read_url"))
+
+            val normal = capture(base.copy(toolDefinitions = definitions))
+            assertEquals("Normal thinking must retain client tools at $url", 3, tools(normal).size)
+            assertEquals("calculator", clientName(tools(normal).first()))
+        }
+    }
+
+    @Test
     fun ordinaryDisabledThinkingIsExplicitAndNativeSearchRemainsAvailable() {
         protocols.forEach { protocol ->
             listOf("deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp").forEach { model ->
