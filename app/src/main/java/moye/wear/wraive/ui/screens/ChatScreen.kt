@@ -21,7 +21,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,7 +90,6 @@ import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
-import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonDefaults
@@ -196,6 +194,19 @@ fun ChatScreen(
     // preview, etc.) leaves this composition. Resetting followLatest to true here used
     // to snap the chat back to the newest message on return.
     var followLatest by rememberSaveable(conversation.id) { mutableStateOf(true) }
+    val scrollInfoProvider = remember(state, conversation.id) {
+        val delegate = androidx.wear.compose.foundation.ScrollInfoProvider(state)
+        object : androidx.wear.compose.foundation.ScrollInfoProvider by delegate {
+            override val lastItemOffset: Float
+                get() = if (followLatest) {
+                    // During automatic following, new content can briefly push the
+                    // footer outside the viewport before requestScrollToItem runs.
+                    // Keep the space already reserved for the edge control. This
+                    // avoids starting a collapse animation for that transient frame.
+                    maxOf(delegate.lastItemOffset, state.layoutInfo.afterContentPadding.toFloat())
+                } else delegate.lastItemOffset
+        }
+    }
     // Mirrors WearQQ Next: the jump button turns into an unread counter while scrolled up.
     var pendingBelow by rememberSaveable(conversation.id) { mutableIntStateOf(0) }
     var knownMessageCount by rememberSaveable(conversation.id) { mutableIntStateOf(messages.size) }
@@ -255,7 +266,7 @@ fun ChatScreen(
         if (draft.attachments.isEmpty()) draft.attachments = restored
         restoringDraft = false
     }
-    val scrollConnection = remember(state) {
+    val scrollConnection = remember(state, conversation.id) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && available.y > 0) followLatest = false
@@ -263,7 +274,7 @@ fun ChatScreen(
             }
         }
     }
-    LaunchedEffect(state, messages.isEmpty()) {
+    LaunchedEffect(state, conversation.id, messages.isEmpty()) {
         snapshotFlow {
             Triple(messages.isNotEmpty(), state.isScrollInProgress, state.canScrollForward)
         }.collect { (loaded, scrolling, canScrollForward) ->
@@ -276,53 +287,59 @@ fun ChatScreen(
         }
     }
     // Follow measured growth instead of restarting an animation for every token.
-    LaunchedEffect(bottomIndex, lastMessageLayoutRevision, followLatest, state.isScrollInProgress) {
+    LaunchedEffect(state, conversation.id, bottomIndex, lastMessageLayoutRevision,
+        followLatest, state.isScrollInProgress, state.canScrollForward) {
         if (followLatest && messages.isNotEmpty() && !state.isScrollInProgress) {
             val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-            if (lastVisible == null || lastVisible < bottomIndex) {
+            // A partially visible footer does not mean we reached the bottom:
+            // token growth can leave it composed while collapsing the edge control.
+            if (state.canScrollForward || lastVisible == null || lastVisible < bottomIndex) {
                 state.requestScrollToItem(bottomIndex)
             }
         }
     }
-    // followLatest stays true while streamed content grows, so the stop button cannot
-    // flicker with transient canScrollForward changes. It only leaves the bottom edge
-    // after the user actually scrolls away.
-    val controlsAway by remember(state, followLatest) {
-        derivedStateOf { !followLatest && state.canScrollForward }
+    // canScrollForward becomes true after even a one-pixel scroll, while the
+    // scaffold's edge button is still on screen. Wait for its ACTUAL measured
+    // height (including its collapse animation) to reach zero before replacing it.
+    // Unknown height is not hidden; this also prevents a first-frame jump flash.
+    var bottomControlHeight by remember(conversation.id) { mutableIntStateOf(-1) }
+    val jumpVisible by remember(state, conversation.id) {
+        derivedStateOf { !followLatest && state.canScrollForward && bottomControlHeight == 0 }
     }
     Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)) {
         ScreenScaffold(
             modifier = Modifier.fillMaxSize(),
-            scrollState = state,
+            scrollInfoProvider = scrollInfoProvider,
+            scrollIndicator = { androidx.wear.compose.material3.ScrollIndicator(state) },
             timeText = { WraiveTimeText() },
             edgeButton = {
-                // The send/edit control stays put; only the streaming stop control leaves
-                // when the user scrolls away from the newest message.
-                if (!(generating && controlsAway)) {
-                    val size = EdgeButtonSize.ExtraSmall
-                    EdgeButton(
-                        onClick = if (generating) onStop else ({ showInput = true }),
-                        modifier = Modifier.fillMaxWidth().hapticTap(generating),
-                        buttonSize = size,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (generating) {
-                                MaterialTheme.colorScheme.errorContainer
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            contentColor = if (generating) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimary
-                            }
-                        )
-                    ) {
-                        Icon(
-                            imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
-                            contentDescription = tr(if (generating) "停止" else "输入"),
-                            modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
-                        )
-                    }
+                // Keep the edge control composed so ScreenScaffold can retain its
+                // intrinsic height and collapse it naturally as the list scrolls.
+                val size = EdgeButtonSize.ExtraSmall
+                EdgeButton(
+                    onClick = if (generating) onStop else ({ showInput = true }),
+                    modifier = Modifier.fillMaxWidth().hapticTap(generating)
+                        .testTag("chat-bottom-control")
+                        .onSizeChanged { bottomControlHeight = it.height },
+                    buttonSize = size,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (generating) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        contentColor = if (generating) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimary
+                        }
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (generating) Icons.Default.Stop else Icons.Default.Edit,
+                        contentDescription = tr(if (generating) "停止" else "输入"),
+                        modifier = Modifier.size(EdgeButtonDefaults.iconSizeFor(size))
+                    )
                 }
             }
         ) { contentPadding ->
@@ -400,10 +417,11 @@ fun ChatScreen(
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
         // scrolls back to the newest message; holding it for 0.5s opens the input
         // sheet.
-        val jumpVisible = controlsAway
         val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
         val jumpScale by animateFloatAsState(if (jumpVisible) 1f else 0.72f, tween(140), label = "jump-scale")
-        if (jumpAlpha > 0.02f) {
+        // Remove immediately when the edge control reappears; its return must
+        // not overlap the jump button's fade-out or leave an invisible hit target.
+        if (jumpVisible && jumpAlpha > 0.02f) {
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp)
@@ -926,7 +944,7 @@ private fun ChatInputDialog(
     }
 }
 
-private data class ComposerAction(
+internal data class ComposerAction(
     val icon: ImageVector,
     val label: String,
     val enabled: Boolean,
@@ -934,16 +952,17 @@ private data class ComposerAction(
 )
 
 @Composable
-private fun ComposerIconButton(
+internal fun ComposerIconButton(
     action: ComposerAction,
     modifier: Modifier = Modifier
 ) {
-    Button(
+    // Like upstream's input quick actions, use an icon button: the generic Wear
+    // Button lays its RowScope content out from Start, even with zero padding.
+    androidx.wear.compose.material3.FilledTonalIconButton(
         onClick = action.onClick,
         enabled = action.enabled,
         modifier = modifier.height(52.dp).hapticTap(action.enabled),
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.buttonColors(
+        colors = androidx.wear.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.primary
         )
