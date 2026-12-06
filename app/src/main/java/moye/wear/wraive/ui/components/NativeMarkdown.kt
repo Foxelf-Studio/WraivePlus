@@ -5,6 +5,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.util.LruCache
 import android.util.TypedValue
+import android.view.Gravity
 import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,10 +84,17 @@ private fun MarkdownBlockText(markdown: String, color: Color) {
 }
 
 @Composable
-internal fun NativeMarkdownText(markdown: String, color: Color) {
+internal fun NativeMarkdownText(
+    markdown: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    textAlign: TextAlign = TextAlign.Start,
+    inlineOnly: Boolean = false
+) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val textSize = MaterialTheme.typography.bodyMedium.fontSize
+    val textSize = style.fontSize
     val textSizePx = with(density) { textSize.toPx() }
     val textColor = color.toArgb()
     val linkColor = MaterialTheme.colorScheme.linkColor.toArgb()
@@ -93,19 +103,20 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
     val densityDpi = LocalConfiguration.current.densityDpi
     val latexScale = if (densityDpi <= 320) 1.2f else 1.08f
     val latexSizePx = textSizePx * latexScale
-    val needsLatex = remember(markdown) {
-        markdown.any { it == '$' } || markdown.contains("\\(") || markdown.contains("\\[")
+    val normalized = remember(markdown, inlineOnly) {
+        normalizeLatexDelimiters(markdown.trim(), inlineOnly)
     }
+    val needsLatex = remember(normalized) { containsLatex(normalized) }
+    val formulaPadding = if (needsLatex) with(density) { 1.dp.roundToPx() } else 0
     val markwon = remember(latexSizePx, textColor, needsLatex) {
         cachedNativeMarkwon(context, latexSizePx, textColor, needsLatex)
     }
-    val normalized = remember(markdown) { normalizeLatexDelimiters(markdown.trim()) }
     val cacheable = remember(markdown) {
         !markdown.contains("![") && !markdown.contains("<img", ignoreCase = true)
     }
     AndroidView(
         factory = { viewContext ->
-            TextView(viewContext).apply {
+            MarkdownTextView(viewContext).apply {
                 setTextColor(textColor)
                 setLinkTextColor(linkColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize.value)
@@ -117,6 +128,18 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
         update = { textView ->
             textView.setTextColor(textColor)
             textView.setLinkTextColor(linkColor)
+            textView.includeFontPadding = needsLatex
+            // Replacement-span metrics can round a pixel shorter than the math drawable.
+            textView.setPadding(0, formulaPadding, 0, formulaPadding)
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
+            textView.setTypeface(null, if ((style.fontWeight ?: FontWeight.Normal) >= FontWeight.SemiBold) {
+                android.graphics.Typeface.BOLD
+            } else android.graphics.Typeface.NORMAL)
+            textView.gravity = when (textAlign) {
+                TextAlign.Center -> Gravity.CENTER_HORIZONTAL
+                TextAlign.End, TextAlign.Right -> Gravity.END
+                else -> Gravity.START
+            }
             when {
                 needsLatex -> setStreamingMarkdown(markwon, textView, normalized)
                 cacheable -> setCachedMarkdown(markwon, textView, normalized)
@@ -125,26 +148,32 @@ internal fun NativeMarkdownText(markdown: String, color: Color) {
         },
         onReset = null,
         onRelease = { AsyncDrawableScheduler.unschedule(it) },
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     )
 }
 
 internal fun createNativeMarkwon(
     context: Context,
     textSizePx: Float,
-    textColor: Int
-): Markwon = Markwon.builder(context)
-    .usePlugin(MarkwonInlineParserPlugin.create())
-    .usePlugin(TablePlugin.create(context))
-    .usePlugin(StrikethroughPlugin.create())
-    .usePlugin(TaskListPlugin.create(context))
-    .usePlugin(HtmlPlugin.create())
-    .usePlugin(SoftBreakAddsNewLinePlugin.create())
-    .usePlugin(StreamingLatexPlugin(JLatexMathPlugin.create(textSizePx) { builder ->
-        builder.inlinesEnabled(true)
-        builder.theme().textColor(textColor)
-    }))
-    .build()
+    textColor: Int,
+    latexExecutor: java.util.concurrent.ExecutorService? = null
+): Markwon {
+    // Rendering must work even when a host did not run the library's ContentProvider.
+    ru.noties.jlatexmath.JLatexMathAndroid.init(context.applicationContext)
+    return Markwon.builder(context)
+        .usePlugin(MarkwonInlineParserPlugin.create())
+        .usePlugin(TablePlugin.create(context))
+        .usePlugin(StrikethroughPlugin.create())
+        .usePlugin(TaskListPlugin.create(context))
+        .usePlugin(HtmlPlugin.create())
+        .usePlugin(SoftBreakAddsNewLinePlugin.create())
+        .usePlugin(StreamingLatexPlugin(JLatexMathPlugin.create(textSizePx) { builder ->
+            builder.inlinesEnabled(true)
+            latexExecutor?.let { builder.executorService(it) }
+            builder.theme().textColor(textColor)
+        }))
+        .build()
+}
 
 /**
  * Building Markwon is expensive and the same configuration is shared by every message bubble.

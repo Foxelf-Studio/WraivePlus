@@ -1,8 +1,69 @@
 package moye.wear.wraive.ui.components
 
-private val latexDelimiters = Regex(
-    """(`+)[\s\S]*?\1|\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)|(?<![\\${'$'}])\${'$'}\${'$'}([\s\S]*?)(?<!\\)\${'$'}\${'$'}(?!\${'$'})|(?<![\\${'$'}])\${'$'}(?!\s)([^\n${'$'}]+?)(?<![\\\s])\${'$'}(?![\d${'$'}])"""
+/** A protected source range: complete math, code, or a formula still being streamed. */
+internal data class LatexSourceSpan(
+    val start: Int,
+    val end: Int,
+    val formula: String? = null,
+    val display: Boolean = false
 )
+
+/** Recognize math before Markdown can consume its backslashes, underscores or table pipes. */
+internal fun latexSourceSpans(source: String): List<LatexSourceSpan> {
+    val spans = mutableListOf<LatexSourceSpan>()
+    var index = 0
+    while (index < source.length) {
+        val char = source[index]
+        if (char == '`') {
+            var end = index + 1
+            while (end < source.length && source[end] == '`') end++
+            val marker = source.substring(index, end)
+            val close = source.indexOf(marker, end)
+            end = if (close < 0) source.length else close + marker.length
+            spans += LatexSourceSpan(index, end)
+            index = end
+            continue
+        }
+        val slashMath = char == '\\' && source.getOrNull(index + 1) in listOf('(', '[')
+        if (slashMath || char == '$') {
+            val display = if (slashMath) source[index + 1] == '[' else source.getOrNull(index + 1) == '$'
+            val markerLength = if (slashMath || display) 2 else 1
+            val contentStart = index + markerLength
+            if (!slashMath && !display && (source.getOrNull(contentStart)?.isWhitespace() != false)) {
+                index++
+                continue
+            }
+            val closing = if (slashMath) {
+                if (display) "\\]" else "\\)"
+            } else if (display) "${'$'}${'$'}" else "${'$'}"
+            var cursor = contentStart
+            var close = -1
+            while (cursor < source.length && (display || source[cursor] != '\n')) {
+                if (source.startsWith(closing, cursor) &&
+                    (display || slashMath ||
+                        (!source[cursor - 1].isWhitespace() && source.getOrNull(cursor + 1)?.isDigit() != true))) {
+                    close = cursor
+                    break
+                }
+                cursor += if (source[cursor] == '\\' && cursor + 1 < source.length) 2 else 1
+            }
+            if (close >= 0) {
+                val end = close + closing.length
+                spans += LatexSourceSpan(index, end, source.substring(contentStart, close), display)
+                index = end
+                continue
+            }
+            // Currency is not unfinished math. Other unmatched delimiters stay verbatim.
+            if (slashMath || display || source.getOrNull(contentStart)?.isDigit() != true) {
+                spans += LatexSourceSpan(index, cursor)
+                index = cursor
+                continue
+            }
+        }
+        index += if (char == '\\' && index + 1 < source.length) 2 else 1
+    }
+    return spans
+}
 
 private val cjk = Regex("[\\u3400-\\u9FFF\\uF900-\\uFAFF]")
 private val fractionCommandAliases = Regex("""\\(?:dfrac|tfrac|cfrac)\b""")
@@ -106,33 +167,35 @@ private fun normalizeFormula(formula: String): String =
         }
 
 // Markwon uses $$ for inline math and requires display delimiters on separate lines.
-internal fun normalizeLatexDelimiters(markdown: String): String {
-    val withDelimiters = latexDelimiters.replace(markdown) { match ->
-        val groups = match.groups
-        when {
-            groups[1] != null -> match.value // Preserve inline code verbatim.
-            groups[2] != null || groups[4] != null -> {
-                val formula = normalizeFormula((groups[2] ?: groups[4])!!.value.trim())
-                if (cjk.containsMatchIn(formula)) {
-                    // Markwon collapses blank lines between paragraphs, so the gap of a
-                    // display formula needs lines that actually occupy height.
-                    "\n\u00A0\n${latexToPlainText(formula)}\n\u00A0\n"
-                } else {
-                    "\n${'$'}${'$'}\n$formula\n${'$'}${'$'}\n"
+internal fun normalizeLatexDelimiters(markdown: String, inlineOnly: Boolean = false): String {
+    val out = StringBuilder()
+    var cursor = 0
+    latexSourceSpans(markdown).forEach { span ->
+        out.append(normalizeBareLatex(markdown.substring(cursor, span.start)))
+        val rawFormula = span.formula
+        if (rawFormula == null) {
+            out.append(markdown, span.start, span.end)
+        } else {
+            val formula = normalizeFormula(rawFormula.trim())
+            val display = span.display && !inlineOnly
+            when {
+                cjk.containsMatchIn(formula) -> {
+                    val plain = latexToPlainText(formula)
+                    out.append(if (display) "\n\u00A0\n$plain\n\u00A0\n" else plain)
                 }
-            }
-            else -> {
-                val formula = normalizeFormula((groups[3] ?: groups[5])!!.value)
-                if (cjk.containsMatchIn(formula)) {
-                    latexToPlainText(formula)
-                } else {
-                    "${'$'}${'$'}$formula${'$'}${'$'}"
-                }
+                display -> out.append("\n${'$'}${'$'}\n$formula\n${'$'}${'$'}\n")
+                else -> out.append("${'$'}${'$'}$formula${'$'}${'$'}")
             }
         }
+        cursor = span.end
     }
-    return normalizeBareLatex(withDelimiters)
+    out.append(normalizeBareLatex(markdown.substring(cursor)))
+    return out.toString()
 }
+
+internal fun containsLatex(markdown: String): Boolean =
+    latexSourceSpans(markdown).any { it.formula != null }
+
 
 /** Converts LaTeX the model forgot to wrap in delimiters (or put inside a table). */
 private fun normalizeBareLatex(markdown: String): String {

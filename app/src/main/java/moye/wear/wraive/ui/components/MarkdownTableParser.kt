@@ -95,8 +95,16 @@ private fun splitRow(line: String): List<String> {
 
     val cells = mutableListOf<String>()
     val current = StringBuilder()
+    val protected = latexSourceSpans(value).associateBy { it.start }
     var index = 0
     while (index < value.length) {
+        val span = protected[index]
+        if (span != null) {
+            val content = value.substring(span.start, span.end)
+            current.append(if (span.formula == null) content.replace("\\|", "|") else content)
+            index = span.end
+            continue
+        }
         val char = value[index]
         when {
             char == '\\' && index + 1 < value.length && value[index + 1] == '|' -> {
@@ -116,19 +124,20 @@ private fun splitRow(line: String): List<String> {
 }
 
 private fun List<String>.padTo(size: Int): List<String> =
-    if (this.size >= size) take(size) else this + List(size - size) { "" }
+    if (this.size >= size) take(size) else toMutableList().apply {
+        repeat(size - this@padTo.size) { add("") }
+    }
 
 /**
- * Table cells are rendered as single Compose text runs. Strip inline markers but keep the
- * chemistry notation readable by converting `<sup>`, `<sub>`, `^{...}` and `_{...}`.
+ * Plain-text fallback for cells without delimited math, and for column width estimates.
+ * Formula cells keep their original source and render through NativeMarkdownText.
  */
 internal fun renderTableCell(cell: String): String {
     var text = cell
     text = text.replace(Regex("(?i)<br\\s*/?>"), "\n")
     text = text.replace(Regex("(?is)<sup>(.*?)</sup>")) { toScript(it.groupValues[1], SUPERSCRIPTS) }
     text = text.replace(Regex("(?is)<sub>(.*?)</sub>")) { toScript(it.groupValues[1], SUBSCRIPTS) }
-    // Cells are plain Compose text, so LaTeX has to be flattened here rather than
-    // being handed to Markwon.
+    // Width estimates need readable text; this fallback is not used to draw formula cells.
     text = text.replace(Regex("""\$\$([\s\S]*?)\$\$|\$([^$\n]+?)\$""")) { match ->
         latexToPlainText(match.groupValues[1].ifBlank { match.groupValues[2] })
     }

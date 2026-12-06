@@ -21,6 +21,20 @@ internal class StreamingLatexPlugin(delegate: JLatexMathPlugin) : MarkwonPlugin 
     }
 }
 
+/** Supply the cell width before async math finishes, so Markwon can request the correct height. */
+internal class MarkdownTextView(context: android.content.Context) : TextView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
+        if (width > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val spanned = text as? Spanned
+            spanned?.getSpans(0, spanned.length, JLatexAsyncDrawableSpan::class.java)?.forEach {
+                it.drawable.initWithKnownDimensions(width, textSize)
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
 private data class MarkdownBinding(val markwon: Markwon, val markdown: String)
 
 internal fun setStreamingMarkdown(markwon: Markwon, textView: TextView, markdown: String) {
