@@ -1,46 +1,108 @@
 package moye.wear.wraive.ui.components
 
 import android.graphics.Bitmap
+import android.text.Spanned
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import io.noties.markwon.ext.latex.JLatexAsyncDrawableSpan
 import java.io.File
+import kotlinx.coroutines.launch
 import moye.wear.wraive.ui.theme.WraiveTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class FormulaRenderUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun screenshotsTheProjectionFormula() {
-        val markdown = "b投影 = \\sft(|b|)a|a| = a·b|a|² a\n\n(θ 为 a、b 的夹角，a≠0)"
+    fun realProjectionReplyRendersAbsoluteValuesAndFitsIndentedCoordinates() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val markdown = instrumentation.context.assets.open("projection-reply.txt").bufferedReader().use { it.readText() }
+        lateinit var scrollTo: (Int) -> Unit
+        var scrollPosition: () -> Int = { 0 }
         compose.setContent {
-            WraiveTheme(dynamicColor = false, localeTag = "zh") {
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(Color.Black)
-                        .padding(12.dp)
+            val scroll = rememberScrollState()
+            val scope = rememberCoroutineScope()
+            scrollTo = { value -> scope.launch { scroll.scrollTo(value) } }
+            scrollPosition = { scroll.value }
+            WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
+                Column(
+                    Modifier.fillMaxSize().background(Color.Black)
+                        .verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 36.dp)
                 ) {
-                    NativeMarkdownText(markdown, Color.White)
+                    MarkdownMessageText(markdown, Color.White)
                 }
             }
         }
-        compose.waitForIdle()
-        Thread.sleep(800)
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val screenshot = InstrumentationRegistry.getInstrumentation()
-            .uiAutomation
-            .takeScreenshot()
-        val directory = context.getExternalFilesDir(null) ?: context.filesDir
-        File(directory, "formula-render.png").outputStream().use { output ->
-            screenshot.compress(Bitmap.CompressFormat.PNG, 100, output)
+        compose.waitUntil(20_000) {
+            val spans = textViews(compose.activity.window.decorView).flatMap(::formulas)
+            spans.size == 10 && spans.all { it.drawable.hasResult() }
         }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val spans = textViews(compose.activity.window.decorView).flatMap(::formulas)
+            assertEquals(10, spans.size)
+            spans.forEach { assertTrue(it.drawable.destination, it.drawable.hasResult()) }
+            textViews(compose.activity.window.decorView).forEach { view ->
+                val text = view.text as? Spanned ?: return@forEach
+                formulas(view).forEach { span ->
+                    val start = text.getSpanStart(span)
+                    val end = text.getSpanEnd(span)
+                    val line = view.layout.getLineForOffset(start)
+                    val left = view.layout.getPrimaryHorizontal(start)
+                    assertEquals("A formula must stay on one line", line, view.layout.getLineForOffset(end - 1))
+                    assertTrue("Formula exceeds paragraph: ${span.drawable.destination}, line=$line left=$left bounds=${span.drawable.bounds}", left + span.drawable.bounds.width() <= view.width - view.compoundPaddingRight - view.compoundPaddingLeft + 1)
+                    val punctuation = end + if (end < text.length && text[end] == '\u2060') 1 else 0
+                    if (punctuation < text.length && text[punctuation] in "，。；、") {
+                        assertEquals("Closing punctuation must not start another line: ${span.drawable.destination}", line, view.layout.getLineForOffset(punctuation))
+                    }
+                }
+            }
+        }
+        fun screenshotAt(source: String, name: String) {
+            compose.runOnIdle {
+                val view = textViews(compose.activity.window.decorView).first { it.text.contains(source) }
+                val line = view.layout.getLineForOffset(view.text.indexOf(source))
+                val position = IntArray(2)
+                view.getLocationOnScreen(position)
+                val targetY = position[1] + view.totalPaddingTop + view.layout.getLineTop(line)
+                scrollTo(scrollPosition() + targetY - compose.activity.resources.displayMetrics.heightPixels / 3)
+            }
+            compose.waitForIdle()
+            instrumentation.waitForIdleSync()
+            val screenshot = instrumentation.uiAutomation.takeScreenshot()
+            val directory = instrumentation.targetContext.getExternalFilesDir(null)!!
+            File(directory, name).outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        screenshotAt("结论", "projection-conclusion-device.png")
+        screenshotAt("\\frac{\\vec{A}}{|\\vec{A}|}", "projection-table-device.png")
+        screenshotAt("x_1x_2", "projection-coordinate-device.png")
+        screenshotAt("易错点", "projection-absolute-device.png")
+    }
+
+    private fun formulas(view: TextView): List<JLatexAsyncDrawableSpan> {
+        val text = view.text as? Spanned ?: return emptyList()
+        return text.getSpans(0, text.length, JLatexAsyncDrawableSpan::class.java).toList()
+    }
+
+    private fun textViews(view: View): List<TextView> = buildList {
+        if (view is TextView) add(view)
+        if (view is ViewGroup) repeat(view.childCount) { addAll(textViews(view.getChildAt(it))) }
     }
 }

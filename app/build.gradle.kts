@@ -22,7 +22,7 @@ android {
         applicationId = "moye.wear.wraive.fe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
+        versionCode = 16
         versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
