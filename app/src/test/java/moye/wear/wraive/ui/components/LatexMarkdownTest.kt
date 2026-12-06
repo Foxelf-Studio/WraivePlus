@@ -16,19 +16,39 @@ class LatexMarkdownTest {
     }
 
     @Test
-    fun flattensFormulasContainingChineseToBodyText() {
+    fun preservesFormulasContainingChineseForMathRendering() {
+        val formula = "乳酸 + NaHCO_3 \\rightarrow 乳酸钠 + H_2CO_3"
         assertEquals(
-            "乳酸 + NaHCO₃ → 乳酸钠 + H₂CO₃",
-            normalizeLatexDelimiters("\\(乳酸 + NaHCO_3 \\rightarrow 乳酸钠 + H_2CO_3\\)")
+            "${'$'}${'$'}$formula${'$'}${'$'}",
+            normalizeLatexDelimiters("\\($formula\\)")
         )
         assertEquals(
-            "\n\u00A0\n乳酸 + NaHCO₃ → 乳酸钠 + H₂CO₃\n\u00A0\n",
-            normalizeLatexDelimiters("\\[乳酸 + NaHCO_3 \\rightarrow 乳酸钠 + H_2CO_3\\]")
+            "\n${'$'}${'$'}\n$formula\n${'$'}${'$'}\n",
+            normalizeLatexDelimiters("\\[$formula\\]")
         )
         assertEquals(
-            "碳酸 分解",
+            "${'$'}${'$'}\\text{碳酸} \\mathrm{分解}${'$'}${'$'}",
             normalizeLatexDelimiters("\\(\\text{碳酸} \\mathrm{分解}\\)")
         )
+    }
+
+    @Test
+    fun chineseProjectionLabelDoesNotDestroyTheEntireEquation() {
+        val formula = """\vec b_{\text{投影}} = \left(|\vec b|\cos\theta\right)\frac{\vec a}{|\vec a|} = \frac{\vec a\cdot\vec b}{|\vec a|^2}\vec a"""
+        val expected = """\vec{b}_{\text{投影}} = \left(|\vec{b}|\cos\theta\right)\frac{\vec{a}}{|\vec{a}|} = \frac{\vec{a}\cdot\vec{b}}{|\vec{a}|^2}\vec{a}"""
+        listOf("\\($formula\\)", "${'$'}$formula${'$'}").forEach {
+            assertEquals("${'$'}${'$'}$expected${'$'}${'$'}", normalizeLatexDelimiters(it))
+        }
+        assertEquals("\n${'$'}${'$'}\n$expected\n${'$'}${'$'}\n", normalizeLatexDelimiters("\\[$formula\\]"))
+        assertEquals("${'$'}${'$'}$expected${'$'}${'$'}", normalizeLatexDelimiters("\\[$formula\\]", inlineOnly = true))
+    }
+
+    @Test
+    fun bareFallbackKeepsFractionOperandsAndMatchesWholeCommands() {
+        assertEquals("(a)/(b)", normalizeLatexDelimiters("""\frac{a}{b}"""))
+        assertEquals("(1+(a)/(b))/(c)", latexToPlainText("""\frac{1+\frac{a}{b}}{c}"""))
+        assertEquals("(|b|cosθ) ≤ 1 → x", latexToPlainText("""\left(|b|\cos\theta\right) \le 1 \rightarrow x"""))
+        assertEquals("""\leftover \leqslant""", convertBareLatex("""\leftover \leqslant"""))
     }
 
     @Test

@@ -1,0 +1,26 @@
+**结论**：设向量 b 与向量 a 的夹角为 θ（a ≠ 0），则 b 在 a 方向上的投影向量为：
+
+$$
+b_{\text{投影}} = \left(|\vec b|\cos\theta\right)\frac{\vec a}{|\vec a|} = \frac{\vec a\cdot\vec b}{|\vec a|^2}\vec a
+$$
+
+- **列表中的完整公式**：\(b_{\text{投影}} = \left(|\vec b|\cos\theta\right)\frac{\vec a}{|\vec a|} = \frac{\vec a\cdot\vec b}{|\vec a|^2}\vec a\)。
+- 中文下标 \(b_{\text{投影}}\) 不是正文替代品；要求 \(\vec a\ne\vec 0\)。
+
+**中文分子、分母与上下标**
+
+$$
+\frac{\text{分子}_{1}}{\text{分母}^{2}}
+$$
+
+$$
+x_{\text{方向}}^{\text{长度}}
+$$
+
+**中文矩阵也必须保留二维数学结构**
+
+$$
+\begin{pmatrix} \text{投影} & \frac{\text{分子}}{\text{分母}} \\ x_{\text{方向}}^{2} & \sqrt{\text{长度}^{2}+1} \end{pmatrix}
+$$
+
+投影公式中的余弦、夹角、两个分数、向量箭头以及分母平方均应完整显示，不能退化为一行不完整的正文。
