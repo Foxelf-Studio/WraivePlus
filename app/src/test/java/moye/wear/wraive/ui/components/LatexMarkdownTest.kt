@@ -50,13 +50,13 @@ class LatexMarkdownTest {
     }
 
     @Test
-    fun flattensMathInsideTableRows() {
+    fun preservesMathInsideTableRowsForTheFormulaRenderer() {
         assertEquals(
-            "| 乳酸 | CH₃CH(OH)COOH | 3.86 |",
+            "| 乳酸 | ${'$'}${'$'}\\mathrm{CH_3CH(OH)COOH}${'$'}${'$'} | 3.86 |",
             normalizeLatexDelimiters("| 乳酸 | $\\mathrm{CH_3CH(OH)COOH}$ | 3.86 |")
         )
         assertEquals(
-            "| 碳酸 | H₂CO₃（即 CO₂+H₂O） | 6.35 |",
+            "| 碳酸 | ${'$'}${'$'}\\mathrm{H_2CO_3}${'$'}${'$'}（即 ${'$'}${'$'}\\mathrm{CO_2+H_2O}${'$'}${'$'}） | 6.35 |",
             normalizeLatexDelimiters("| 碳酸 | $\\mathrm{H_2CO_3}$（即 $\\mathrm{CO_2+H_2O}$） | 6.35 |")
         )
     }
@@ -80,6 +80,22 @@ class LatexMarkdownTest {
             "${'$'}${'$'}H_2CO_3 \\rightarrow CO_2 + H_2O${'$'}${'$'}",
             normalizeLatexDelimiters("\\(H_2CO_3 \\rightarrow CO_2 + H_2O\\)")
         )
+    }
+
+    @Test
+    fun preservesNestedProjectionFormulaCommandsAndEscapedDelimiters() {
+        val formula = """\operatorname{proj}_{\mathbf b}\mathbf a = \frac{\mathbf a\cdot\mathbf b}{\lVert\mathbf b\rVert^{2}}\,\mathbf b"""
+        assertEquals("\n${'$'}${'$'}\n$formula\n${'$'}${'$'}\n", normalizeLatexDelimiters("${'$'}${'$'}\n$formula\n${'$'}${'$'}"))
+        val escapedDollar = """\text{cost }\${'$'}5 + x"""
+        assertEquals("${'$'}${'$'}$escapedDollar${'$'}${'$'}", normalizeLatexDelimiters("${'$'}$escapedDollar${'$'}"))
+        assertEquals("`\\frac{a}{b}`", normalizeLatexDelimiters("`\\frac{a}{b}`"))
+        assertEquals("```tex\n${'$'}x^2${'$'}\n```", normalizeLatexDelimiters("```tex\n${'$'}x^2${'$'}\n```"))
+    }
+
+    @Test
+    fun keepsDoubleDollarMathInlineInsideACell() {
+        val source = "${'$'}${'$'}\\frac{a}{b}${'$'}${'$'}"
+        assertEquals(source, normalizeLatexDelimiters(source, inlineOnly = true))
     }
 
     @Test

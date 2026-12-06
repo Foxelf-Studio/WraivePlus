@@ -24,7 +24,7 @@ class MarkdownTableParserTest {
         assertEquals(MarkdownTableAlignment.START, table.alignments[0])
         assertEquals(MarkdownTableAlignment.CENTER, table.alignments[1])
         assertEquals(MarkdownTableAlignment.END, table.alignments[2])
-        assertEquals("Fe³⁺", renderTableCell(table.rows[0][2]))
+        assertEquals("生成 Fe³⁺", renderTableCell(table.rows[0][2]))
         assertEquals("Fe", renderTableCell("**Fe**"))
     }
 
@@ -53,6 +53,28 @@ class MarkdownTableParserTest {
         assertEquals("A", table.header[0])
         assertEquals("a | b", table.rows[0][0])
         assertEquals("x|y", renderTableCell(table.rows[0][1]))
+    }
+
+    @Test
+    fun preservesProjectionFormulasAndPipesInsideMathAndCode() {
+        val scalar = """\frac{\mathbf a\cdot\mathbf b}{\lVert\mathbf b\rVert}=|a|\cos\theta"""
+        val vector = """\operatorname{proj}_{\mathbf b}\mathbf a"""
+        val markdown = """
+            | 名称 | 符号 | 类型 | 公式 |
+            | --- | --- | --- | --- |
+            | 标量投影 | ${'$'}$vector${'$'} | 数 | ${'$'}$scalar${'$'} |
+            | 向量投影 | \($vector\) | 向量 | \(\frac{|a|}{|b|}\) |
+            | 代码 | `x|y` | 文本 | a \| b |
+        """.trimIndent()
+        val table = (splitTableBlocks(markdown).single() as MarkdownBlock.Table).table
+        assertEquals(4, table.columns)
+        assertEquals(3, table.rows.size)
+        assertEquals("${'$'}$scalar${'$'}", table.rows[0][3])
+        assertEquals("\\(\\frac{|a|}{|b|}\\)", table.rows[1][3])
+        assertEquals("`x|y`", table.rows[2][1])
+        assertEquals("a | b", table.rows[2][3])
+        assertTrue(containsLatex(table.rows[0][1]))
+        assertTrue(containsLatex(table.rows[0][3]))
     }
 
     @Test

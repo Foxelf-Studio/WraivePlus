@@ -4,9 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,7 +24,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.MaterialTheme
@@ -56,6 +57,11 @@ internal fun MarkdownTable(table: MarkdownTableBlock) {
                 table.rows.forEach { add(it.getOrElse(column) { "" }) }
             }
             val widest = cells.maxOfOrNull { cell ->
+                // Flattened fractions severely underestimate their drawable width. Reserve
+                // the full cell allowance for structured math; the table can scroll sideways.
+                if (containsLatex(cell) && structuredMath.containsMatchIn(cell)) {
+                    return@maxOfOrNull maxCellPx
+                }
                 measurer.measure(
                     text = AnnotatedString(renderTableCell(cell)),
                     style = headerStyle,
@@ -124,31 +130,62 @@ private fun TableRow(
     background: Color,
     borderColor: Color
 ) {
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(background),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        cells.forEachIndexed { index, cell ->
-            Box(
-                modifier = Modifier
-                    .width(widths.getOrElse(index) { MIN_CELL_WIDTH })
-                    .fillMaxHeight()
-                    .padding(horizontal = CELL_HORIZONTAL_PADDING, vertical = 6.dp),
-                contentAlignment = Alignment.TopStart
-            ) {
-                Text(
-                    text = renderTableCell(cell),
-                    style = style,
-                    textAlign = when (alignments.getOrElse(index) { MarkdownTableAlignment.START }) {
+    // AndroidView does not support Compose intrinsic measurements. Measure each cell once,
+    // then use the tallest result for the row and its dividers, including async math updates.
+    Layout(
+        modifier = Modifier.fillMaxWidth().background(background),
+        content = {
+            cells.forEachIndexed { index, cell ->
+                Box(
+                    Modifier.padding(horizontal = CELL_HORIZONTAL_PADDING, vertical = 6.dp),
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    val alignment = when (alignments.getOrElse(index) { MarkdownTableAlignment.START }) {
                         MarkdownTableAlignment.START -> TextAlign.Start
                         MarkdownTableAlignment.CENTER -> TextAlign.Center
                         MarkdownTableAlignment.END -> TextAlign.End
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    }
+                    if (containsLatex(cell)) {
+                        NativeMarkdownText(
+                            markdown = cell,
+                            color = style.color,
+                            style = style,
+                            textAlign = alignment,
+                            inlineOnly = true
+                        )
+                    } else {
+                        Text(
+                            text = renderTableCell(cell),
+                            style = style,
+                            textAlign = alignment,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
             }
-            if (index < cells.lastIndex) {
-                Box(Modifier.width(1.dp).fillMaxHeight().background(borderColor))
+            repeat((cells.size - 1).coerceAtLeast(0)) {
+                Box(Modifier.background(borderColor))
+            }
+        }
+    ) { measurables, constraints ->
+        val dividerWidth = 1.dp.roundToPx()
+        val cellWidths = cells.indices.map { widths.getOrElse(it) { MIN_CELL_WIDTH }.roundToPx() }
+        val placeables = cells.indices.map { index ->
+            measurables[index].measure(Constraints.fixedWidth(cellWidths[index]))
+        }
+        val rowHeight = constraints.constrainHeight(placeables.maxOfOrNull { it.height } ?: 0)
+        val dividers = measurables.drop(cells.size).map {
+            it.measure(Constraints.fixed(dividerWidth, rowHeight))
+        }
+        layout(constraints.constrainWidth(cellWidths.sum() + dividerWidth * dividers.size), rowHeight) {
+            var x = 0
+            placeables.forEachIndexed { index, placeable ->
+                placeable.placeRelative(x, (rowHeight - placeable.height) / 2)
+                x += cellWidths[index]
+                dividers.getOrNull(index)?.let { divider ->
+                    divider.placeRelative(x, 0)
+                    x += dividerWidth
+                }
             }
         }
     }
@@ -159,6 +196,7 @@ private fun TableDivider(color: Color) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(color))
 }
 
+private val structuredMath = Regex("""\\(?:[dtc]?frac|sqrt|sum|prod|int|begin)\b""")
 private val MIN_CELL_WIDTH = 64.dp
 private val MAX_CELL_WIDTH = 220.dp
 private val CELL_HORIZONTAL_PADDING = 8.dp
