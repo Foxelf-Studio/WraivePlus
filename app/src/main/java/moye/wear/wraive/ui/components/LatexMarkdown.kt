@@ -67,6 +67,7 @@ internal fun latexSourceSpans(source: String): List<LatexSourceSpan> {
 
 private val cjk = Regex("[\\u3400-\\u9FFF\\uF900-\\uFAFF]")
 private val fractionCommandAliases = Regex("""\\(?:dfrac|tfrac|cfrac)\b""")
+private val absoluteValueAliases = Regex("""\\(?:lvert|rvert)\b""")
 private val fractionPattern = Regex("""\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}""")
 private val vectorCommand = Regex("""\\(vec|bar)\s+([A-Za-z])""")
 private val vectorBraceCommand = Regex("""\\(vec|bar)\s*\{([^{}]*)\}""")
@@ -156,9 +157,11 @@ private val fencedCode = Regex("```[\\s\\S]*?(?:```|$)")
 private val protectedSpans = Regex("`[^`\\n]*`|\\$\\$[\\s\\S]*?\\$\\$")
 private val bareCommands = Regex("""\\(?:mathrm|text|mathbf|mathit|operatorname|ce)\s*\{([^{}]*)\}""")
 
-private fun normalizeFormula(formula: String): String =
+internal fun normalizeFormula(formula: String): String =
     fractionCommandAliases
         .replace(formula) { "\\frac" }
+        // The bundled JLatexMath supports | but not the AMS lvert/rvert aliases.
+        .replace(absoluteValueAliases, "|")
         .replace(vectorBraceCommand) { match ->
             "\\${match.groupValues[1]}{${match.groupValues[2]}}"
         }

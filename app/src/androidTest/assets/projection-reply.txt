@@ -1,0 +1,14 @@
+**结论**：向量 **B** 在 **A** 方向上的投影向量为
+$$\vec{p}=\frac{\vec A\cdot\vec B}{|\vec A|^2}\,\vec A=\left(\frac{\vec A\cdot\vec B}{|\vec A|}\right)\frac{\vec A}{|\vec A|}$$
+
+**要点**
+| 概念 | 表达式 | 数量/向量 |
+|---|---|---|
+| 数量投影（投影长，带正负） | $\dfrac{\vec A\cdot\vec B}{\lvert\vec A\rvert}$ | 实数 |
+| 投影向量 | 数量投影 × $\dfrac{\vec A}{\lvert\vec A\rvert}$ | 向量 |
+
+- 也可写成坐标形式：若 $\vec A=(x_1,y_1),\ \vec B=(x_2,y_2)$，则
+ $\vec p=\dfrac{x_1x_2+y_1y_2}{x_1^2+y_1^2}(x_1,y_1)$。
+- **易错点**：① 分母是 $\lvert\vec A\rvert^2$，不是 $\lvert\vec A\rvert$；② 投影向量方向与 A 同向或反向（由 $\vec A\cdot\vec B$ 的符号决定），**不是** B 的方向；③ 要求 $\vec A\ne\vec 0$；④ 题目问“投影”时先看是“数量投影”还是“投影向量”，二者差一个单位向量。
+
+**一句话**：数量投影再乘 $\vec A$ 的单位向量，即得投影向量。

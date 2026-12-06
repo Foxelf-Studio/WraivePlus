@@ -42,11 +42,15 @@ class NativeLatexRenderTest {
             """\frac{1+\frac{a}{b}}{\sqrt{x^2+y^2}}""",
             """\begin{aligned} a &= b+c \\ d &= \frac{x}{y} \end{aligned}""",
             """\begin{pmatrix} a & b \\ c & d \end{pmatrix}""",
-            """\sum_{n=1}^{\infty}\frac{1}{n^2}=\frac{\pi^2}{6}"""
+            """\sum_{n=1}^{\infty}\frac{1}{n^2}=\frac{\pi^2}{6}""",
+            """\lvert\vec{A}\rvert^2""",
+            """\lvert\vec{A}\rvert""",
+            """\frac{\vec{A}\cdot\vec{B}}{\lvert\vec{A}\rvert}""",
+            """\vec{p}=\frac{x_1x_2+y_1y_2}{x_1^2+y_1^2}(x_1,y_1)"""
         )
         val output = File("build/reports/formulas").apply { mkdirs() }
         formulas.forEachIndexed { index, formula ->
-            val drawable = JLatexMathDrawable.builder(formula).textSize(26f).color(Color.BLACK).build()
+            val drawable = JLatexMathDrawable.builder(normalizeFormula(formula)).textSize(26f).color(Color.BLACK).build()
             assertTrue(formula, drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0)
             val bitmap = Bitmap.createBitmap(drawable.intrinsicWidth + 16, drawable.intrinsicHeight + 16, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
@@ -103,6 +107,73 @@ class NativeLatexRenderTest {
             AsyncDrawableScheduler.unschedule(view)
             executor.shutdownNow()
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun realReplyFormulasLoadAndStayInsideListMargins() {
+        val markdown = File("src/androidTest/assets/projection-reply.txt").readText()
+        val executor = Executors.newSingleThreadExecutor()
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val view = MarkdownTextView(activity).apply { setTextColor(Color.BLACK); textSize = 18f }
+        activity.setContentView(view)
+        try {
+            val markwon = createNativeMarkwon(activity, 24f, Color.BLACK, executor)
+            setStreamingMarkdown(markwon, view, normalizeLatexDelimiters(markdown))
+            repeat(3) {
+                executor.submit {}.get(10, TimeUnit.SECONDS)
+                shadowOf(Looper.getMainLooper()).idle()
+                view.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+                view.draw(Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)))
+            }
+            val text = view.text as Spanned
+            val formulas = text.getSpans(0, text.length, JLatexAsyncDrawableSpan::class.java)
+            assertEquals(10, formulas.size)
+            formulas.forEach { span ->
+                assertTrue("Formula failed: ${span.drawable.destination}", span.drawable.hasResult())
+                val line = view.layout.getLineForOffset(text.getSpanStart(span))
+                val left = view.layout.getPrimaryHorizontal(text.getSpanStart(span))
+                assertTrue("Formula overflows list: ${span.drawable.destination}, left=$left, bounds=${span.drawable.bounds}", left + span.drawable.bounds.width() <= view.width + 1)
+            }
+        } finally {
+            AsyncDrawableScheduler.unschedule(view)
+            executor.shutdownNow()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun formulaBreakOpportunitiesStayOutsideTheSourceAndSurviveStreaming() {
+        val markwon = createNativeMarkwon(RuntimeEnvironment.getApplication(), 24f, Color.BLACK)
+        val view = MarkdownTextView(RuntimeEnvironment.getApplication())
+        val formula = "\\vec{A}=(x_1,y_1),\\ \\vec{B}=(x_2,y_2)"
+        val source = "若 ${'$'}${'$'}$formula${'$'}${'$'}，则 ${'$'}${'$'}x^2${'$'}${'$'}。"
+        try {
+            setStreamingMarkdown(markwon, view, source)
+            val original = (view.text as Spanned).let { text ->
+                text.getSpans(0, text.length, JLatexAsyncDrawableSpan::class.java)
+                    .associateBy { it.drawable.destination }
+            }
+            repeat(3) { update ->
+                setStreamingMarkdown(markwon, view, source + "后续文字。".repeat(update + 1))
+                val text = view.text as Spanned
+                val spans = text.getSpans(0, text.length, JLatexAsyncDrawableSpan::class.java)
+                assertEquals(2, spans.size)
+                assertTrue("The TeX source must remain unchanged", spans.any { it.drawable.destination == formula })
+                spans.forEach { span ->
+                    assertTrue("Streaming must reuse the drawable", span.drawable === original.getValue(span.drawable.destination).drawable)
+                    val start = text.getSpanStart(span)
+                    val end = text.getSpanEnd(span)
+                    assertTrue("A formula must not consume its break opportunities", '\u200B' !in text.subSequence(start, end))
+                    assertEquals('\u2060', text[end])
+                    assertTrue("Closing punctuation stays outside the formula", text[end + 1] in "，。")
+                    assertEquals('\u200B', text[end + 2])
+                }
+            }
+        } finally {
+            AsyncDrawableScheduler.unschedule(view)
         }
     }
 

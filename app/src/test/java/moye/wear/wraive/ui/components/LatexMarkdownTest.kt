@@ -93,6 +93,17 @@ class LatexMarkdownTest {
     }
 
     @Test
+    fun supportsAbsoluteValueAliasesFromTheRealProjectionReply() {
+        assertEquals(
+            "分母是 ${'$'}${'$'}|\\vec{A}|^2${'$'}${'$'}，不是 ${'$'}${'$'}|\\vec{A}|${'$'}${'$'}。",
+            normalizeLatexDelimiters("分母是 ${'$'}\\lvert\\vec A\\rvert^2${'$'}，不是 ${'$'}\\lvert\\vec A\\rvert${'$'}。")
+        )
+        assertEquals("\\left|x\\right|", normalizeFormula("\\left\\lvert x\\right\\rvert").replace("| x", "|x"))
+        assertEquals("\\lvertigo{x}", normalizeFormula("\\lvertigo{x}"))
+        assertEquals("`\\lvert x\\rvert`", normalizeLatexDelimiters("`\\lvert x\\rvert`"))
+    }
+
+    @Test
     fun keepsDoubleDollarMathInlineInsideACell() {
         val source = "${'$'}${'$'}\\frac{a}{b}${'$'}${'$'}"
         assertEquals(source, normalizeLatexDelimiters(source, inlineOnly = true))
