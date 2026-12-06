@@ -317,7 +317,8 @@ class ChatEngine(
                         assistant = assistant,
                         systemPrompt = systemPrompt,
                         messages = history,
-                        toolDefinitions = tools.definitions
+                        toolDefinitions = tools.definitions,
+                        forceDisableReasoning = originalConversation.quickAsk
                     )
                 ).collect { event ->
                     when (event) {

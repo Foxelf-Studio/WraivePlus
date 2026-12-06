@@ -51,11 +51,14 @@ class AnthropicClient(
                         addProperty("budget_tokens", effort.budgetTokens())
                     })
                 }
+            } else if (request.provider.isOfficialDeepSeek()) {
+                add("thinking", JsonObject().apply { addProperty("type", "disabled") })
             }
             if (request.toolDefinitions.isNotEmpty()) {
                 add("tools", anthropicTools(request.toolDefinitions))
             }
             merge(request.provider.customBody + request.assistant.customBody, gson)
+            applyDeepSeekRequestPolicy(request)
         }
         val httpRequest = requestBuilder(
             request.provider,

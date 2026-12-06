@@ -77,6 +77,7 @@ class OpenAiClient(
             })
             add("stream_options", JsonObject().apply { addProperty("include_usage", true) })
             merge(request.provider.customBody + request.assistant.customBody, gson)
+            applyDeepSeekRequestPolicy(request)
         }
         val httpRequest = requestBuilder(
             request.provider,
@@ -123,6 +124,8 @@ class OpenAiClient(
                         else effort.openAiValue()
                     )
                 })
+            } else if (request.provider.isOfficialDeepSeek()) {
+                add("reasoning", JsonObject().apply { addProperty("effort", "none") })
             }
             add("input", responsesInput(request))
             if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
@@ -135,6 +138,7 @@ class OpenAiClient(
                 }
             })
             merge(request.provider.customBody + request.assistant.customBody, gson)
+            applyDeepSeekRequestPolicy(request)
         }
         val httpRequest = requestBuilder(
             request.provider,

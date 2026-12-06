@@ -14,7 +14,9 @@ data class CompletionRequest(
     val assistant: AssistantProfile,
     val systemPrompt: String,
     val messages: List<ChatMessage>,
-    val toolDefinitions: List<JsonObject> = emptyList()
+    val toolDefinitions: List<JsonObject> = emptyList(),
+    // Quick Ask must win over provider/assistant custom request-body overrides.
+    val forceDisableReasoning: Boolean = false
 )
 
 interface ProviderClient {
