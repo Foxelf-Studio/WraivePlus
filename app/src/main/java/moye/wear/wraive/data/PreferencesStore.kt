@@ -26,13 +26,20 @@ class PreferencesStore(context: Context, private val gson: Gson) {
     }
 
     private fun load(): AppPreferences = runCatching {
-        store.getString(KEY, null)?.let { json ->
+        val loaded = store.getString(KEY, null)?.let { json ->
             val incoming = JsonParser.parseString(json).asJsonObject
+            // A malformed entry in the new field must not wipe unrelated preferences.
+            val rawLanguages = incoming.remove("translationTargetLanguages")
+            val languages = rawLanguages?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull {
+                if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else null
+            }
+            incoming.add("translationTargetLanguages", gson.toJsonTree(languages))
             gson.toJsonTree(AppPreferences()).asJsonObject.entrySet().forEach { (name, value) ->
                 if (!incoming.has(name) || incoming.get(name).isJsonNull) incoming.add(name, value)
             }
             gson.fromJson(incoming, AppPreferences::class.java)
         } ?: AppPreferences()
+        normalized(loaded)
     }.getOrElse {
         // Never let a corrupt settings blob block app startup.
         Log.w("PreferencesStore", "Falling back to default preferences", it)
@@ -41,7 +48,10 @@ class PreferencesStore(context: Context, private val gson: Gson) {
 
     internal fun normalized(value: AppPreferences): AppPreferences = value.copy(
         localeTag = value.localeTag.orEmpty().ifBlank { "system" },
-        customFontPath = value.customFontPath.orEmpty()
+        customFontPath = value.customFontPath.orEmpty(),
+        translationTargetLanguages = AppPreferences.normalizedTranslationTargetLanguages(
+            value.translationTargetLanguages
+        )
     )
 
     private companion object {

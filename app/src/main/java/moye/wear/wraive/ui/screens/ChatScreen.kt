@@ -9,6 +9,7 @@ import android.speech.SpeechRecognizer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -62,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -69,6 +72,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +81,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -175,15 +183,29 @@ fun ChatScreen(
     onLoadOlderMessages: () -> Unit = {},
     listState: LazyListState? = null,
     scrollAnchor: Pair<Int, Int>? = null,
-    minimalInputButtons: Boolean = false
+    onScrollAnchorHandled: () -> Unit = {},
+    searchTargetMessageId: String? = null,
+    searchTargetReady: Boolean = true,
+    searchJumpResetToken: Int = 0,
+    onSearchTargetHandled: (String) -> Unit = {},
+    minimalInputButtons: Boolean = false,
+    loadTimelineMessages: (suspend () -> List<ChatMessage>)? = null,
+    onNavigateToTimelineMessage: ((String) -> Unit)? = null
 ) {
     val state = listState ?: rememberLazyListState()
-    LaunchedEffect(messages.isNotEmpty(), scrollAnchor) {
-        if (messages.isNotEmpty() && scrollAnchor != null) {
+    var anchorHandled by remember(conversation.id, scrollAnchor) { mutableStateOf(false) }
+    LaunchedEffect(messages.isNotEmpty(), scrollAnchor, searchTargetMessageId) {
+        if (anchorHandled || scrollAnchor == null) return@LaunchedEffect
+        // An explicit destination supersedes a saved numeric index. In particular,
+        // clearing the destination after paging must not restore the old index again.
+        if (searchTargetMessageId != null) {
+            anchorHandled = true
+            onScrollAnchorHandled()
+        } else if (messages.isNotEmpty()) {
             val (index, offset) = scrollAnchor
-            if (index > 0 || offset > 0) {
-                state.scrollToItem(index, offset)
-            }
+            if (index > 0 || offset > 0) state.scrollToItem(index, offset)
+            anchorHandled = true
+            onScrollAnchorHandled()
         }
     }
     val scope = rememberCoroutineScope()
@@ -194,6 +216,18 @@ fun ChatScreen(
     // preview, etc.) leaves this composition. Resetting followLatest to true here used
     // to snap the chat back to the newest message on return.
     var followLatest by rememberSaveable(conversation.id) { mutableStateOf(true) }
+    // Remain in explicit reading mode after consuming a search target. This also
+    // survives opening message actions and returning to the same conversation.
+    var searchJumpActive by rememberSaveable(conversation.id) { mutableStateOf(false) }
+    var lastSearchGeneration by rememberSaveable(conversation.id) { mutableIntStateOf(searchJumpResetToken) }
+    LaunchedEffect(searchJumpResetToken) {
+        // Keep the same state object for remembered gesture handlers, and preserve
+        // reading mode when returning from message actions with the same generation.
+        if (lastSearchGeneration != searchJumpResetToken) {
+            lastSearchGeneration = searchJumpResetToken
+            searchJumpActive = false
+        }
+    }
     val scrollInfoProvider = remember(state, conversation.id) {
         val delegate = androidx.wear.compose.foundation.ScrollInfoProvider(state)
         object : androidx.wear.compose.foundation.ScrollInfoProvider by delegate {
@@ -224,6 +258,33 @@ fun ChatScreen(
     }
     val loadOlderOffset = if (hasOlderMessages) 1 else 0
     val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1 + loadOlderOffset
+
+    // Search opens a conversation with only the newest page materialized. Expand one
+    // page at a time until the stable message id is present, then scroll by its
+    // rendered item key (not by a stale global offset). Never hand this path to the
+    // latest-message follower: a search result is an explicit reading position.
+    LaunchedEffect(searchTargetMessageId, searchTargetReady, messages.size, hasOlderMessages, chatItems.size) {
+        val targetId = searchTargetMessageId ?: return@LaunchedEffect
+        if (!searchTargetReady) return@LaunchedEffect
+        if (messages.isEmpty() && !hasOlderMessages) {
+            onSearchTargetHandled(targetId)
+            return@LaunchedEffect
+        }
+        if (messages.isEmpty()) return@LaunchedEffect
+        searchJumpActive = true
+        followLatest = false
+        val targetItem = chatItems.indexOfFirst { it.message.id == targetId }
+        if (targetItem >= 0) {
+            state.scrollToItem(targetItem + 1 + loadOlderOffset, 16)
+            onSearchTargetHandled(targetId)
+        } else if (hasOlderMessages) {
+            onLoadOlderMessages()
+        } else {
+            // The row may have been deleted between search and opening the chat.
+            // Clear the request rather than leaving an anchor that can hit a later row.
+            onSearchTargetHandled(targetId)
+        }
+    }
     var showInput by remember { mutableStateOf(false) }
     var clearDraftAfterInputExit by remember(conversation.id) { mutableStateOf(false) }
     val draft = remember(conversation.id) {
@@ -274,30 +335,38 @@ fun ChatScreen(
         if (draft.attachments.isEmpty()) draft.attachments = restored
         restoringDraft = false
     }
-    val scrollConnection = remember(state, conversation.id) {
+    val scrollConnection = remember(state, conversation.id, searchJumpResetToken) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0) followLatest = false
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    searchJumpActive = false
+                    if (available.y > 0) followLatest = false
+                }
                 return Offset.Zero
             }
         }
     }
-    LaunchedEffect(state, conversation.id, messages.isEmpty()) {
+    LaunchedEffect(state, conversation.id, messages.isEmpty(), searchTargetMessageId, searchJumpActive) {
         snapshotFlow {
             Triple(messages.isNotEmpty(), state.isScrollInProgress, state.canScrollForward)
         }.collect { (loaded, scrolling, canScrollForward) ->
             // The returning screen starts with an empty list while the database emits.
             // Treating that transient state as "at the bottom" used to re-enable
             // followLatest and snap back to the newest message.
-            if (loaded && !scrolling && !canScrollForward && state.layoutInfo.totalItemsCount > 0) {
+            if (!searchJumpActive && searchTargetMessageId == null && loaded && !scrolling && !canScrollForward &&
+                state.layoutInfo.totalItemsCount > 0
+            ) {
                 followLatest = true
             }
         }
     }
     // Follow measured growth instead of restarting an animation for every token.
     LaunchedEffect(state, conversation.id, bottomIndex, lastMessageLayoutRevision,
-        followLatest, state.isScrollInProgress, state.canScrollForward) {
-        if (followLatest && messages.isNotEmpty() && !state.isScrollInProgress) {
+        followLatest, searchJumpActive, searchTargetMessageId,
+        state.isScrollInProgress, state.canScrollForward) {
+        if (!searchJumpActive && searchTargetMessageId == null && followLatest && messages.isNotEmpty() &&
+            !state.isScrollInProgress
+        ) {
             val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index
             // A partially visible footer does not mean we reached the bottom:
             // token growth can leave it composed while collapsing the edge control.
@@ -314,11 +383,54 @@ fun ChatScreen(
     val jumpVisible by remember(state, conversation.id) {
         derivedStateOf { !followLatest && state.canScrollForward && bottomControlHeight == 0 }
     }
-    Box(Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)) {
+    val timeline = remember(conversation.id) { MutableTransitionState(false) }
+    var timelineMessages by remember(conversation.id) { mutableStateOf<List<ChatMessage>?>(null) }
+    var timelineLoading by remember(conversation.id) { mutableStateOf(false) }
+    var timelineError by remember(conversation.id) { mutableStateOf(false) }
+    var timelineRetry by remember(conversation.id) { mutableIntStateOf(0) }
+    LaunchedEffect(conversation.id, timeline.targetState, timelineRetry) {
+        if (!timeline.targetState || loadTimelineMessages == null) return@LaunchedEffect
+        timelineLoading = true
+        timelineError = false
+        try {
+            timelineMessages = loadTimelineMessages()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            timelineError = true
+        } finally {
+            timelineLoading = false
+        }
+    }
+    val timelineActive = !timeline.isIdle || timeline.targetState
+    val viewportCoordinates = remember(conversation.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    val indicatorCoordinates = remember(conversation.id) { mutableStateOf<LayoutCoordinates?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val timelineAvailable = !showInput && (messages.isNotEmpty() || hasOlderMessages)
+    Box(
+        Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)
+            .onGloballyPositioned { viewportCoordinates.value = it }
+            .chatTimelineGesture(
+                trackBounds = {
+                    val viewport = viewportCoordinates.value
+                    val indicator = indicatorCoordinates.value
+                    if (timeline.currentState || timeline.targetState ||
+                        viewport?.isAttached != true || indicator?.isAttached != true
+                    ) null else viewport.localBoundingBoxOf(indicator)
+                },
+                onLongPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    timeline.targetState = true
+                }
+            )
+    ) {
         ScreenScaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hierarchicalFocusGroup(active = !timelineActive)
+                .then(if (timelineActive) Modifier.semantics { hideFromAccessibility() } else Modifier),
             scrollInfoProvider = scrollInfoProvider,
-            scrollIndicator = { androidx.wear.compose.material3.ScrollIndicator(state) },
+            // The actionable track stays visible at rest: the default scaffold slot fades out
+            // when idle, which would leave a hidden long-press target.
+            scrollIndicator = null,
             timeText = { WraiveTimeText() },
             edgeButton = {
                 // Keep the edge control composed so ScreenScaffold can retain its
@@ -356,6 +468,7 @@ fun ChatScreen(
                     .testTag("chat-list")
                     .nestedScroll(scrollConnection)
                     .onPreRotaryScrollEvent {
+                        if (it.verticalScrollPixels != 0f) searchJumpActive = false
                         if (it.verticalScrollPixels < 0) followLatest = false
                         false
                     }
@@ -475,10 +588,14 @@ fun ChatScreen(
                                 longPressed = true
                                 showInput = true
                             }
-                            val up = waitForUpOrCancellation()
-                            timer.cancel()
+                            val up = try {
+                                waitForUpOrCancellation()
+                            } finally {
+                                timer.cancel()
+                            }
                             if (up != null && !longPressed) {
                                 scope.launch {
+                                    searchJumpActive = false
                                     state.animateScrollToItem(bottomIndex)
                                     followLatest = true
                                     pendingBelow = 0
@@ -505,6 +622,36 @@ fun ChatScreen(
                 }
             }
         }
+        if (timelineAvailable) {
+            ChatTimelineIndicator(
+                state = state,
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .onGloballyPositioned { indicatorCoordinates.value = it }
+                    .then(if (timelineActive) Modifier.semantics { hideFromAccessibility() } else Modifier),
+                onOpen = { timeline.targetState = true }
+            )
+        }
+        ChatTimelineOverlay(
+            visibility = timeline,
+            messages = (timelineMessages.orEmpty() + messages).distinctBy { it.id },
+            hasOlderMessages = hasOlderMessages && loadTimelineMessages == null,
+            loading = timelineLoading,
+            loadError = timelineError,
+            onRetry = { timelineRetry++ },
+            onLoadOlderMessages = onLoadOlderMessages,
+            onSelect = { id ->
+                val index = chatTimelineIndex(chatItems, id, hasOlderMessages)
+                timeline.targetState = false
+                followLatest = false
+                searchJumpActive = true
+                if (index != null) {
+                    state.requestScrollToItem(index)
+                } else {
+                    onNavigateToTimelineMessage?.invoke(id)
+                }
+            },
+            onDismiss = { timeline.targetState = false }
+        )
     }
     ChatInputDialog(
         visible = showInput,
@@ -527,6 +674,7 @@ fun ChatScreen(
         },
         onSend = { text, attachments ->
             cancelRecording()
+            searchJumpActive = false
             followLatest = true
             showInput = false
             clearDraftAfterInputExit = true

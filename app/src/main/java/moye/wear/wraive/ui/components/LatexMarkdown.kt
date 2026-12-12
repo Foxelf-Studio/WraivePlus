@@ -166,6 +166,7 @@ internal fun latexToPlainText(formula: String): String {
 private val fencedCode = Regex("```[\\s\\S]*?(?:```|$)")
 private val protectedSpans = Regex("`[^`\\n]*`|\\$\\$[\\s\\S]*?\\$\\$")
 private val bareCommands = Regex("""\\(?:mathrm|text|mathbf|mathit|operatorname|ce)\s*\{([^{}]*)\}""")
+private val bareUnbracedCommands = Regex("""\\(?:mathrm|text|mathbf|mathit|operatorname|ce)\s+([A-Za-z])""")
 
 internal fun normalizeFormula(formula: String): String =
     fractionCommandAliases
@@ -238,6 +239,7 @@ internal fun convertBareLatex(text: String): String {
         result = result.replace(bareCommands) { match ->
             latexToPlainText(match.groupValues[1])
         }
+        result = result.replace(bareUnbracedCommands) { match -> match.groupValues[1] }
     }
     result = replacePlainSymbols(result)
     result = result.replace(Regex("""\^\{([^{}]*)\}|\^([+\-−]?\d+|[+\-−]|[A-Za-z])""")) { match ->

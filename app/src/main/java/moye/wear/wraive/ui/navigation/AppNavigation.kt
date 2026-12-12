@@ -29,6 +29,8 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import moye.wear.wraive.AppGraph
 import moye.wear.wraive.audio.SpeechController
 import moye.wear.wraive.compat.DeviceCompatibility
@@ -187,8 +189,12 @@ fun AppNavigation(graph: AppGraph) {
     // Keep each conversation's list state above the NavHost so entering message actions
     // cannot destroy the scroll anchor.
     val chatListStates = remember { mutableMapOf<String, LazyListState>() }
-    val chatScrollAnchors = remember { mutableMapOf<String, Pair<Int, Int>>() }
+    val chatScrollAnchors = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    // A search result carries the stable message id, not a list offset. The target
+    // survives the route transition and is consumed only by the matching chat.
+    var pendingSearchTarget by remember { mutableStateOf<SearchTarget?>(null) }
+    var searchOpenGeneration by remember { mutableIntStateOf(0) }
     var autoOpenAssistantSetup by remember { mutableStateOf(false) }
     var fetchingModelsFor by remember { mutableStateOf<String?>(null) }
     val speech = remember { SpeechController(context, graph.httpClient, graph.gson) }
@@ -243,11 +249,20 @@ fun AppNavigation(graph: AppGraph) {
         }
     }
 
-    fun openConversation(id: String) {
+    fun openConversation(
+        id: String,
+        searchMessageId: String? = null,
+        searchPageLimit: Int? = null
+    ) {
         // Opening from the list starts a fresh reading position at the newest message.
-        // The exceptions are the in-chat transitions handled separately below.
+        // A global-search result carries a stable id and a page size calculated from
+        // storage, so older pages are present before ChatScreen resolves the row.
         chatScrollAnchors.remove(id)
         chatListStates.remove(id)
+        searchOpenGeneration++
+        pendingSearchTarget = searchMessageId?.let {
+            SearchTarget(id, it, searchPageLimit, searchOpenGeneration)
+        }
         navController.navigate("${Routes.CHAT}/$id")
     }
 
@@ -391,18 +406,34 @@ fun AppNavigation(graph: AppGraph) {
                     val listState = remember(conversation.id) {
                         chatListStates.getOrPut(conversation.id) { LazyListState() }
                     }
+                    val currentSearchTarget = pendingSearchTarget
+                        ?.takeIf { it.conversationId == conversation.id }
                     var messageLimit by rememberSaveable(conversation.id) {
-                        mutableIntStateOf(INITIAL_MESSAGE_LIMIT)
+                        mutableIntStateOf(
+                            maxOf(INITIAL_MESSAGE_LIMIT, currentSearchTarget?.pageLimit ?: INITIAL_MESSAGE_LIMIT)
+                        )
+                    }
+                    LaunchedEffect(conversation.id, currentSearchTarget?.pageLimit) {
+                        currentSearchTarget?.pageLimit?.let { targetLimit ->
+                            messageLimit = maxOf(messageLimit, targetLimit)
+                        }
                     }
                     val messageFlow = remember(graph.chatEngine, conversation.id, messageLimit) {
-                        graph.chatEngine.observeMessages(conversation.id, messageLimit)
+                        val requestedLimit = messageLimit
+                        graph.chatEngine.observeMessages(conversation.id, requestedLimit)
+                            .map { LoadedChatPage(requestedLimit, it) }
                     }
                     val initialMessages = remember(conversation.id, messageLimit) {
                         graph.chatEngine.cachedMessages(conversation.id, messageLimit)
-                            ?: emptyList()
                     }
-                    val messages by messageFlow
-                        .collectAsState(initial = initialMessages)
+                    val page by messageFlow.collectAsState(
+                        initial = LoadedChatPage(
+                            if (initialMessages == null) null else messageLimit,
+                            initialMessages.orEmpty()
+                        )
+                    )
+                    val messages = page.messages
+                    val pageReady = page.limit == messageLimit
                     val openedAt = remember(conversation.id) { System.currentTimeMillis() }
                     var autoSpokenId by remember(conversation.id) { mutableStateOf<String?>(null) }
                     LaunchedEffect(messages.lastOrNull()?.id, preferences.autoSpeakReplies) {
@@ -445,11 +476,33 @@ fun AppNavigation(graph: AppGraph) {
                             navController.navigate("${Routes.MESSAGE_ACTIONS}/${conversation.id}")
                         },
                         draftStore = graph.draftStore,
-                        hasOlderMessages = messages.size >= messageLimit,
-                        onLoadOlderMessages = { messageLimit += MESSAGE_PAGE_SIZE },
+                        hasOlderMessages = !pageReady || messages.size >= messageLimit,
+                        onLoadOlderMessages = { if (pageReady) messageLimit += MESSAGE_PAGE_SIZE },
                         listState = listState,
                         scrollAnchor = chatScrollAnchors[conversation.id],
-                        minimalInputButtons = preferences.inputButtonsMinimal
+                        onScrollAnchorHandled = { chatScrollAnchors.remove(conversation.id) },
+                        searchTargetMessageId = currentSearchTarget?.messageId,
+                        searchTargetReady = pageReady && (currentSearchTarget?.pageLimit == null ||
+                            messageLimit >= currentSearchTarget.pageLimit),
+                        searchJumpResetToken = searchOpenGeneration,
+                        onSearchTargetHandled = { targetId ->
+                            val pending = pendingSearchTarget
+                            if (pending?.conversationId == conversation.id && pending.messageId == targetId &&
+                                pending.generation == searchOpenGeneration
+                            ) {
+                                pendingSearchTarget = null
+                            }
+                        },
+                        minimalInputButtons = preferences.inputButtonsMinimal,
+                        loadTimelineMessages = {
+                            graph.chatEngine.observeMessages(conversation.id).first()
+                        },
+                        onNavigateToTimelineMessage = { messageId ->
+                            searchOpenGeneration++
+                            pendingSearchTarget = SearchTarget(
+                                conversation.id, messageId, null, searchOpenGeneration
+                            )
+                        }
                     )
                 }
             }
@@ -702,6 +755,10 @@ fun AppNavigation(graph: AppGraph) {
             composable(Routes.TRANSLATE) {
                 TranslationScreen(
                     assistants = assistants,
+                    targetLanguagePresets = preferences.translationTargetLanguages,
+                    onSaveTargetLanguagePresets = { presets ->
+                        graph.preferences.update { it.copy(translationTargetLanguages = presets) }
+                    },
                     translate = graph.translationService::translate
                 )
             }
@@ -720,11 +777,27 @@ fun AppNavigation(graph: AppGraph) {
                     onSave = { scope.launch { graph.repository.upsertTranscriptionConfig(it) } }
                 )
             }
-            composable(Routes.GLOBAL_SEARCH) {
+            composable(Routes.GLOBAL_SEARCH) { searchEntry ->
                 GlobalSearchScreen(
                     search = graph.repository::searchMessages,
                     onOpen = { hit ->
-                        openConversation(hit.conversation.id)
+                        scope.launch {
+                            val generation = searchOpenGeneration + 1
+                            searchOpenGeneration = generation
+                            pendingSearchTarget = null
+                            val pageLimit = if (hit.conversation.temporary) null else {
+                                graph.repository.messagePageLimitFor(
+                                    hit.conversation.id,
+                                    hit.message.id,
+                                    MESSAGE_PAGE_SIZE
+                                )
+                            }
+                            if (generation == searchOpenGeneration &&
+                                navController.currentBackStackEntry?.id == searchEntry.id
+                            ) {
+                                openConversation(hit.conversation.id, hit.message.id, pageLimit)
+                            }
+                        }
                     }
                 )
             }
@@ -784,6 +857,18 @@ fun AppNavigation(graph: AppGraph) {
 
 private const val INITIAL_MESSAGE_LIMIT = 15
 private const val MESSAGE_PAGE_SIZE = 40
+
+private data class LoadedChatPage(
+    val limit: Int?,
+    val messages: List<ChatMessage>
+)
+
+private data class SearchTarget(
+    val conversationId: String,
+    val messageId: String,
+    val pageLimit: Int?,
+    val generation: Int
+)
 
 private object Routes {
     const val HOME = "home"

@@ -52,6 +52,17 @@ class LatexMarkdownTest {
     }
 
     @Test
+    fun bareUnbracedFontCommandsAreConvertedWithoutChangingCodeOrDelimitedMath() {
+        val source = """\operatorname{comp}_{\mathbf b}\mathbf a"""
+        val converted = normalizeLatexDelimiters(source)
+        assertFalse(converted, converted.contains("\\operatorname"))
+        assertFalse(converted, converted.contains("\\mathbf"))
+        assertEquals("a + b", normalizeLatexDelimiters("""\mathbf a + \mathit b"""))
+        assertEquals("`$source`", normalizeLatexDelimiters("`$source`"))
+        assertEquals("${'$'}${'$'}$source${'$'}${'$'}", normalizeLatexDelimiters("${'$'}$source${'$'}"))
+    }
+
+    @Test
     fun convertsBareLatexTheModelLeftOutsideDelimiters() {
         assertEquals(
             "乳酸能把质子交给 HCO₃⁻；",

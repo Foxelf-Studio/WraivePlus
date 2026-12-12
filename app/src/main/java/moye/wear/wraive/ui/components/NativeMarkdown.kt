@@ -152,6 +152,15 @@ internal fun NativeMarkdownText(
     )
 }
 
+// JLatexMath 0.2 mutates process-wide macro/font tables while parsing. Use one
+// process-wide worker: the plugin's default is a cached pool per renderer, and a
+// parser exception leaves Markwon's raw-TeX placeholder on screen.
+private val latexRenderExecutor by lazy {
+    java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "Wraive-LaTeX").apply { isDaemon = true }
+    }
+}
+
 internal fun createNativeMarkwon(
     context: Context,
     textSizePx: Float,
@@ -169,7 +178,7 @@ internal fun createNativeMarkwon(
         .usePlugin(SoftBreakAddsNewLinePlugin.create())
         .usePlugin(StreamingLatexPlugin(JLatexMathPlugin.create(textSizePx) { builder ->
             builder.inlinesEnabled(true)
-            latexExecutor?.let { builder.executorService(it) }
+            builder.executorService(latexExecutor ?: latexRenderExecutor)
             builder.theme().textColor(textColor)
         }))
         .build()

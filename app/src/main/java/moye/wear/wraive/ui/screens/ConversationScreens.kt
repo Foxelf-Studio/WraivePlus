@@ -3,6 +3,8 @@ package moye.wear.wraive.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,9 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -54,10 +59,9 @@ import androidx.wear.compose.material3.RevealValue
 import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.rememberRevealState
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.OutputStream
+import kotlin.math.abs
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.ui.components.ConfirmActionDialog
 import moye.wear.wraive.ui.components.FullScreenEditor
@@ -68,6 +72,8 @@ import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearSectionHeader
 import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.tr
+
+private const val OlderHistoryPageSize = 5
 
 @Composable
 fun ConversationsScreen(
@@ -104,9 +110,17 @@ fun ConversationsScreen(
     // Kept in the HOME back-stack entry: opening a chat and coming back must
     // not collapse the list. A fresh app launch starts from 0 again.
     var olderShown by rememberSaveable { mutableIntStateOf(0) }
+    val olderCount by rememberUpdatedState(older.size)
+    val currentLimit = olderShown
 
     WearListScreen(
         title = if (archived) "归档会话" else "会话",
+        modifier = if (archived) Modifier else Modifier.loadHistoryOnUpwardSwipe(
+            listState = listState,
+            pageLimit = currentLimit,
+            canLoad = { olderShown == currentLimit && currentLimit in 1 until olderCount },
+            onLoad = { olderShown += OlderHistoryPageSize }
+        ),
         scrollState = listState,
         edgeButton = onMenu?.let { openMenu ->
             {
@@ -202,7 +216,7 @@ fun ConversationsScreen(
                         label = if (expanded) "折叠先前的会话" else "展开先前的会话",
                         secondary = tr("共 %d 条").format(older.size),
                         icon = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        onClick = { olderShown = if (expanded) 0 else 5 }
+                        onClick = { olderShown = if (expanded) 0 else OlderHistoryPageSize }
                     )
                 }
                 if (olderShown > 0) {
@@ -222,18 +236,7 @@ fun ConversationsScreen(
                     }
                     if (olderShown < older.size) {
                         item(key = "older-more") {
-                            // A scroll past this footer pulls in the next page; without
-                            // scrolling the button stays available for an explicit tap.
-                            LaunchedEffect(older.size, olderShown) {
-                                snapshotFlow { listState.isScrollInProgress }.first { it }
-                                delay(250)
-                                olderShown = (olderShown + 5).coerceAtMost(older.size)
-                            }
-                            WearActionButton(
-                                label = "继续展开 5 条",
-                                secondary = tr("还剩 %d 条").format(older.size - olderShown),
-                                onClick = { olderShown = (olderShown + 5).coerceAtMost(older.size) }
-                            )
+                            WearSectionHeader("↑  ${tr("还剩 %d 条").format(older.size - olderShown)}")
                         }
                     }
                 }
@@ -260,6 +263,45 @@ fun ConversationsScreen(
     )
 }
 
+// Observe at Initial so this sees the down position before any scrolling in the
+// list, without taking touch events away from its scrolling or swipe actions.
+private fun Modifier.loadHistoryOnUpwardSwipe(
+    listState: TransformingLazyColumnState,
+    pageLimit: Int,
+    canLoad: () -> Boolean,
+    onLoad: () -> Unit
+): Modifier = pointerInput(listState, pageLimit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.type != PointerType.Touch || !canLoad() || listState.canScrollForward) {
+            return@awaitEachGesture
+        }
+
+        var draggedUp = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val touch = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (event.changes.any { it.id != down.id && it.pressed }) break
+            if (!touch.pressed) {
+                // Append only on release, so the same drag cannot scroll through
+                // the new page or trigger another increment.
+                if (draggedUp && !touch.isConsumed && canLoad() && !listState.canScrollForward) {
+                    onLoad()
+                }
+                break
+            }
+            if (!draggedUp) {
+                val delta = touch.position - down.position
+                val slop = viewConfiguration.touchSlop
+                if (-delta.y > slop && -delta.y > abs(delta.x)) {
+                    draggedUp = true
+                } else if (delta.y > slop || abs(delta.x) > slop) {
+                    break
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ConversationRow(

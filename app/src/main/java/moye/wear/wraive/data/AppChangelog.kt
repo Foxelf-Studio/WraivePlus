@@ -8,6 +8,16 @@ internal data class AppReleaseNotes(
 /** Newest first; the About screen shows the entry matching BuildConfig.VERSION_NAME. */
 internal val appReleaseNotes = listOf(
     AppReleaseNotes(
+        version = "1.3.0",
+        notes = listOf(
+            "新增会话时间轴浮窗，长按滚动条可快速跳转并支持分页加载更早对话",
+            "重做翻译工作台，提供语言与助手选择、可保存的语言预设和可编辑译文",
+            "修复全局搜索结果无法跳转到目标消息的问题",
+            "折叠历史会话改为每次手势上滑追加显示 5 条",
+            "修复手机高密度屏幕下部分公式显示异常的问题"
+        )
+    ),
+    AppReleaseNotes(
         version = "1.2.0",
         notes = listOf(
             "菜单跟进了原项目的分类排序和快捷工具",

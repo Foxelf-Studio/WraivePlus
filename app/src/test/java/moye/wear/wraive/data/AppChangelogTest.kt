@@ -5,6 +5,21 @@ import org.junit.Test
 
 class AppChangelogTest {
     @Test
+    fun release130ListsAllRequestedFeaturesAndFixes() {
+        assertEquals(
+            listOf(
+                "新增会话时间轴浮窗，长按滚动条可快速跳转并支持分页加载更早对话",
+                "重做翻译工作台，提供语言与助手选择、可保存的语言预设和可编辑译文",
+                "修复全局搜索结果无法跳转到目标消息的问题",
+                "折叠历史会话改为每次手势上滑追加显示 5 条",
+                "修复手机高密度屏幕下部分公式显示异常的问题"
+            ),
+            releaseNotesFor("1.3.0").notes
+        )
+        assertEquals("1.3.0", appReleaseNotes.first().version)
+    }
+
+    @Test
     fun release120MatchesTheApprovedFourteenLinesExactly() {
         assertEquals(listOf(
             "菜单跟进了原项目的分类排序和快捷工具",
@@ -22,7 +37,7 @@ class AppChangelogTest {
             "修复了部分返回、取消、保存按钮点击后没有返回动画的问题",
             "优化了会话消息过多时的卡顿问题"
         ), releaseNotesFor("1.2.0").notes)
-        assertEquals("1.2.0", appReleaseNotes.first().version)
+        assertEquals("1.2.0", releaseNotesFor("1.2.0").version)
         assertEquals("数学公式会针对设备ppi自适应调整大小", releaseNotesFor("1.1.1").notes.single())
     }
 }

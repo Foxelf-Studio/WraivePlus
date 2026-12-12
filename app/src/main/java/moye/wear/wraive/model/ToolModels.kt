@@ -101,5 +101,16 @@ data class AppPreferences(
     /** Epoch millis of the last successful or attempted update check. */
     val lastUpdateCheckAt: Long = 0L,
     /** Release tag the user asked to skip. */
-    val ignoredUpdateVersion: String = ""
-)
+    val ignoredUpdateVersion: String = "",
+    /** Presets offered by the translation workspace, including user-added targets. */
+    @SerializedName("translationTargetLanguages")
+    val translationTargetLanguages: List<String> = DEFAULT_TRANSLATION_TARGET_LANGUAGES
+) {
+    companion object {
+        val DEFAULT_TRANSLATION_TARGET_LANGUAGES = listOf("中文", "English", "日语", "俄语", "韩语", "法语")
+
+        internal fun normalizedTranslationTargetLanguages(languages: List<String?>?): List<String> =
+            (DEFAULT_TRANSLATION_TARGET_LANGUAGES + languages.orEmpty()
+                .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }).distinct()
+    }
+}

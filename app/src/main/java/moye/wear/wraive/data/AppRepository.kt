@@ -446,6 +446,17 @@ class AppRepository(
             refreshTranscriptionConfig()
         }
 
+    /** Smallest page-size multiple that includes a message in the newest-first window. */
+    suspend fun messagePageLimitFor(
+        conversationId: String,
+        messageId: String,
+        pageSize: Int
+    ): Int? = withContext(Dispatchers.IO) {
+        require(pageSize > 0)
+        val messages = load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java, conversationId)
+        targetMessagePageLimit(messages, messageId, pageSize)
+    }
+
     suspend fun searchMessages(query: String): List<MessageSearchHit> = withContext(Dispatchers.IO) {
         val needle = query.trim().lowercase()
         if (needle.isBlank()) return@withContext emptyList()
@@ -928,6 +939,18 @@ class AppRepository(
         const val SECRET_PROXY = "proxy"
         const val SECRET_TRANSCRIPTION = "transcription"
     }
+}
+
+internal fun targetMessagePageLimit(
+    chronologicalMessages: List<ChatMessage>,
+    messageId: String,
+    pageSize: Int
+): Int? {
+    require(pageSize > 0)
+    val targetIndex = chronologicalMessages.indexOfFirst { it.id == messageId }
+    if (targetIndex < 0) return null
+    val countFromNewest = chronologicalMessages.size - targetIndex
+    return ((countFromNewest + pageSize - 1) / pageSize).coerceAtLeast(1) * pageSize
 }
 
 private data class CachedMessagePage(

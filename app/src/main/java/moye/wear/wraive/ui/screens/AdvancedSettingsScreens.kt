@@ -1,6 +1,7 @@
 package moye.wear.wraive.ui.screens
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
@@ -14,17 +15,25 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.wear.compose.material3.Dialog
+import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import moye.wear.wraive.model.AppPreferences
 import moye.wear.wraive.model.MessageSearchHit
 import moye.wear.wraive.model.AssistantProfile
 import moye.wear.wraive.model.CloudBackupConfig
@@ -41,6 +50,7 @@ import moye.wear.wraive.model.UsageSummary
 import moye.wear.wraive.ui.components.FullScreenEditor
 import moye.wear.wraive.ui.components.rememberDialogSession
 import moye.wear.wraive.ui.components.WearActionButton
+import moye.wear.wraive.ui.components.WearFisheyeScope
 import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearSelectionField
@@ -51,54 +61,233 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
 
+private enum class TranslationDialog { NONE, TARGET, CLOSING_TARGET_FOR_ADD, ADD_TARGET, ASSISTANT }
+
 @Composable
 fun TranslationScreen(
     assistants: List<AssistantProfile>,
+    targetLanguagePresets: List<String> = AppPreferences.DEFAULT_TRANSLATION_TARGET_LANGUAGES,
+    onSaveTargetLanguagePresets: (List<String>) -> Unit = {},
     translate: suspend (String, String, String?) -> String
 ) {
-    var source by remember { mutableStateOf("") }
-    var targetLanguage by remember { mutableStateOf("English") }
-    var assistantId by remember(assistants) {
-        mutableStateOf(assistants.firstOrNull { it.model != null }?.id)
-    }
-    var result by remember { mutableStateOf("") }
+    var source by rememberSaveable { mutableStateOf("") }
+    // Editing the preset list must not reset the current translation draft.
+    var chosenTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosenAssistantId by rememberSaveable { mutableStateOf<String?>(null) }
+    var result by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf(TranslationDialog.NONE) }
+    var pendingPresets by remember { mutableStateOf(emptyList<String>()) }
+    val currentPersistedPresets by rememberUpdatedState(targetLanguagePresets)
+    val savePresets by rememberUpdatedState(onSaveTargetLanguagePresets)
+    val translateNow by rememberUpdatedState(translate)
+    val presets = remember(targetLanguagePresets, pendingPresets) {
+        AppPreferences.normalizedTranslationTargetLanguages(targetLanguagePresets + pendingPresets)
+    }
+    LaunchedEffect(targetLanguagePresets) {
+        // Keep new names selectable until the preferences flow acknowledges the save.
+        pendingPresets = pendingPresets - targetLanguagePresets.toSet()
+    }
+    val targetLanguage = chosenTarget ?: presets.first()
+    val eligibleAssistants = assistants.filter { it.model != null }
+    val assistant = eligibleAssistants.firstOrNull { it.id == chosenAssistantId }
+        ?: eligibleAssistants.firstOrNull()
     val scope = rememberCoroutineScope()
     WearListScreen("翻译工作台") {
-        item { WearTextField(targetLanguage, { targetLanguage = it }, "目标语言") }
-        item { WearTextField(source, { source = it }, "要翻译的内容", maxLines = 12) }
-        assistants.filter { it.model != null }.forEach { assistant ->
-            item(key = assistant.id) {
-                WearSelectionButton(
-                    assistant.name,
-                    { assistantId = assistant.id },
-                    selected = assistantId == assistant.id
-                )
-            }
+        item {
+            WearActionButton(
+                label = "目标语言",
+                secondary = targetLanguage,
+                onClick = { if (dialog == TranslationDialog.NONE) dialog = TranslationDialog.TARGET },
+                modifier = Modifier.testTag("translation-target-language")
+            )
+        }
+        item {
+            WearActionButton(
+                label = "翻译助手",
+                secondary = assistant?.name ?: "没有可用的翻译助手",
+                onClick = { if (dialog == TranslationDialog.NONE) dialog = TranslationDialog.ASSISTANT },
+                icon = Icons.AutoMirrored.Filled.Chat,
+                modifier = Modifier.testTag("translation-assistant-picker")
+            )
+        }
+        item {
+            WearTextField(
+                value = source,
+                onValueChange = { source = it },
+                label = "要翻译的内容",
+                maxLines = 12,
+                modifier = Modifier.testTag("translation-source")
+            )
         }
         item {
             WearActionButton(
                 label = if (running) "正在翻译…" else "翻译",
-                enabled = !running && source.isNotBlank() && targetLanguage.isNotBlank(),
+                enabled = !running && source.isNotBlank() && assistant != null,
                 primary = true,
                 icon = Icons.Default.Transform,
+                modifier = Modifier.testTag("translation-submit"),
                 onClick = {
-                    running = true
-                    error = null
-                    scope.launch {
-                        runCatching { translate(source, targetLanguage, assistantId) }
-                            .onSuccess { result = it }
-                            .onFailure { error = it.message }
-                        running = false
+                    if (!running && source.isNotBlank() && assistant != null) {
+                        running = true
+                        error = null
+                        val submittedSource = source
+                        val submittedTarget = targetLanguage
+                        val submittedAssistant = assistant.id
+                        val submit = translateNow
+                        scope.launch {
+                            try {
+                                result = submit(submittedSource, submittedTarget, submittedAssistant)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "翻译失败"
+                            } finally {
+                                running = false
+                            }
+                        }
                     }
                 }
             )
         }
-        error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        if (result.isNotBlank()) {
-            item { Text(tr("译文"), color = MaterialTheme.colorScheme.tertiary) }
-            item { Text(result, color = MaterialTheme.colorScheme.onSurface) }
+        error?.let { item { Text(tr(it), color = MaterialTheme.colorScheme.error) } }
+        item(key = "translation-result") {
+            WearTextField(
+                value = result,
+                onValueChange = { result = it },
+                label = "译文",
+                maxLines = 12,
+                modifier = Modifier.testTag("translation-result")
+            )
+        }
+    }
+    val selectingAssistant = dialog == TranslationDialog.ASSISTANT
+    TranslationPickerDialog(
+        visible = selectingAssistant,
+        title = "选择助手",
+        onDismiss = { if (dialog == TranslationDialog.ASSISTANT) dialog = TranslationDialog.NONE }
+    ) {
+        if (eligibleAssistants.isEmpty()) {
+            item { Text(tr("没有可用的翻译助手"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        eligibleAssistants.forEach { option ->
+            item(key = "translation-assistant:${option.id}") {
+                WearSelectionButton(
+                    label = option.name,
+                    onClick = {
+                        if (dialog == TranslationDialog.ASSISTANT) {
+                            chosenAssistantId = option.id
+                            dialog = TranslationDialog.NONE
+                        }
+                    },
+                    selected = option.id == assistant?.id,
+                    enabled = selectingAssistant
+                )
+            }
+        }
+    }
+    val selectingTarget = dialog == TranslationDialog.TARGET
+    TranslationPickerDialog(
+        visible = selectingTarget,
+        title = "选择目标语言",
+        onDismiss = { if (dialog == TranslationDialog.TARGET) dialog = TranslationDialog.NONE },
+        onClosed = {
+            if (dialog == TranslationDialog.CLOSING_TARGET_FOR_ADD) dialog = TranslationDialog.ADD_TARGET
+        }
+    ) {
+        presets.forEach { language ->
+            item(key = "translation-language:$language") {
+                WearSelectionButton(
+                    label = language,
+                    onClick = {
+                        if (dialog == TranslationDialog.TARGET) {
+                            chosenTarget = language
+                            dialog = TranslationDialog.NONE
+                        }
+                    },
+                    selected = targetLanguage == language,
+                    enabled = selectingTarget
+                )
+            }
+        }
+        item(key = "translation-add-language") {
+            WearActionButton(
+                label = "添加语言预设",
+                onClick = {
+                    if (dialog == TranslationDialog.TARGET) dialog = TranslationDialog.CLOSING_TARGET_FOR_ADD
+                },
+                enabled = selectingTarget,
+                icon = Icons.Default.Add,
+                modifier = Modifier.testTag("translation-add-language")
+            )
+        }
+    }
+    AddTargetLanguageDialog(
+        visible = dialog == TranslationDialog.ADD_TARGET,
+        onDismiss = { if (dialog == TranslationDialog.ADD_TARGET) dialog = TranslationDialog.NONE },
+        onSave = { language ->
+            if (dialog == TranslationDialog.ADD_TARGET) {
+                val latestPresets = AppPreferences.normalizedTranslationTargetLanguages(
+                    currentPersistedPresets + pendingPresets
+                )
+                chosenTarget = language
+                dialog = TranslationDialog.NONE
+                if (language !in latestPresets) {
+                    pendingPresets = pendingPresets + language
+                    savePresets(latestPresets + language)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun TranslationPickerDialog(
+    visible: Boolean,
+    title: String,
+    onDismiss: () -> Unit,
+    onClosed: () -> Unit = {},
+    content: WearFisheyeScope.() -> Unit
+) {
+    val afterClose by rememberUpdatedState(onClosed)
+    val isVisible by rememberUpdatedState(visible)
+    Dialog(visible = visible, onDismissRequest = onDismiss) {
+        // Opening the editor before disposing this content would stack two Wear dialogs.
+        DisposableEffect(Unit) { onDispose { if (!isVisible) afterClose() } }
+        WearListScreen(
+            title = title,
+            modifier = Modifier.selectableGroup(),
+            edgeButton = {
+                EdgeButton(onClick = onDismiss, enabled = visible) { Text(tr("取消")) }
+            },
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun AddTargetLanguageDialog(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    val session = rememberDialogSession(visible, Unit)
+    var value by remember(session.revision) { mutableStateOf("") }
+    FullScreenEditor(
+        visible = visible,
+        title = "添加目标语言",
+        onDismiss = onDismiss,
+        onSave = { onSave(value.trim()) },
+        saveEnabled = value.isNotBlank()
+    ) {
+        item {
+            WearTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = "语言名称",
+                modifier = Modifier.testTag("translation-new-language")
+            )
         }
     }
 }

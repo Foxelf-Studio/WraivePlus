@@ -47,9 +47,13 @@ class AssistantProfileCompatTest {
 
     @Test
     fun normalizedKeepsExplicitEffort() {
-        val repaired = gson.fromJson(LEGACY_JSON, AssistantProfile::class.java)
-            .copy(reasoningEffort = ReasoningEffort.MAX)
-            .normalized()
+        // Seed the explicit effort in the legacy payload before deserializing.
+        // Calling copy() before normalized() crashes on unrelated missing fields,
+        // preventing this test from reaching the behavior it is meant to verify.
+        val payload = com.google.gson.JsonParser.parseString(LEGACY_JSON).asJsonObject.apply {
+            addProperty("reasoningEffort", ReasoningEffort.MAX.name)
+        }
+        val repaired = gson.fromJson(payload, AssistantProfile::class.java).normalized()
 
         assertEquals(ReasoningEffort.MAX, repaired.reasoningEffort)
     }
