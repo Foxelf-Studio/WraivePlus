@@ -60,6 +60,7 @@ class GoogleClient(
                 })
             }
             merge(request.provider.customBody + request.assistant.customBody, gson)
+            applyReasoningRequestPolicy(request)
         }
         val url = "${request.provider.baseUrl.trimEnd('/')}/models/" +
             "${request.model.id.substringAfter("models/")}:streamGenerateContent"

@@ -317,9 +317,7 @@ fun AppNavigation(graph: AppGraph) {
                 // whenever the selected provider changes while the menu is open.
                 LaunchedEffect(balanceProvider?.id) { refreshBalance() }
                 MainMenuScreen(
-                    onNewConversation = { temporary -> startConversation(temporary) },
-                    onQuickAsk = { startConversation(false, quickAsk = true) },
-                    newConversationHint = newConversationHint,
+                    onNewTemporaryConversation = { startConversation(true) },
                     onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
                     onOpenAssistants = { navController.navigate(Routes.ASSISTANTS) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
@@ -454,6 +452,15 @@ fun AppNavigation(graph: AppGraph) {
                         conversation = conversation,
                         assistantName = assistants.firstOrNull { it.id == conversation.assistantId }
                             ?.name.orEmpty(),
+                        initialReasoningEnabled = assistants.firstOrNull { it.id == conversation.assistantId }
+                            ?.reasoningEnabled ?: false,
+                        onReasoningOverrideChange = { enabled ->
+                            if (conversation.temporary) {
+                                temporaryConversations[conversation.id] = conversation.copy(quickAsk = false, reasoningOverride = enabled)
+                            } else scope.launch {
+                                graph.chatEngine.setReasoningOverride(conversation, enabled)
+                            }
+                        },
                         messages = messages,
                         quickPhrases = quickPhrases,
                         generating = conversation.id in generating,
@@ -467,6 +474,9 @@ fun AppNavigation(graph: AppGraph) {
                         cancelRecording = graph.transcriptionController::cancel,
                         onSend = { text, attachments ->
                             graph.chatEngine.send(conversation, text, attachments)
+                        },
+                        onSendWithReasoning = { text, attachments, enabled ->
+                            graph.chatEngine.send(conversation, text, attachments, enabled)
                         },
                         onStop = { graph.chatEngine.cancel(conversation.id) },
                         onMessageActions = { message ->
@@ -495,7 +505,11 @@ fun AppNavigation(graph: AppGraph) {
                         },
                         minimalInputButtons = preferences.inputButtonsMinimal,
                         loadTimelineMessages = {
-                            graph.chatEngine.observeMessages(conversation.id).first()
+                            if (conversation.temporary) graph.chatEngine.observeMessages(conversation.id).first()
+                            else graph.repository.timelineMessages(conversation.id).map { round ->
+                                ChatMessage(id = round.id, conversationId = conversation.id,
+                                    role = MessageRole.USER, content = round.snippet, createdAt = round.createdAt)
+                            }
                         },
                         onNavigateToTimelineMessage = { messageId ->
                             searchOpenGeneration++

@@ -18,16 +18,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.wear.compose.material3.MaterialTheme
@@ -85,7 +89,12 @@ internal fun MessageBubble(
     reasoningExpanded: Boolean,
     part: MessagePart = MessagePart.FULL,
     reasoningText: String = "",
-    assistantName: String = ""
+    assistantName: String = "",
+    bodyText: String? = null,
+    bodyHasHeader: Boolean = false,
+    bodyHasFooter: Boolean = false,
+    tablePage: LargeTablePage? = null,
+    tableScrollState: ScrollState? = null
 ) {
     if (part == MessagePart.REASONING) {
         SelectionContainer(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -104,6 +113,14 @@ internal fun MessageBubble(
     }
     val mine = message.role == MessageRole.USER
     val assistant = message.role == MessageRole.ASSISTANT
+    val bodyPart = part in listOf(MessagePart.BODY_FIRST, MessagePart.BODY, MessagePart.BODY_LAST,
+        MessagePart.TABLE_FIRST, MessagePart.TABLE, MessagePart.TABLE_LAST)
+    val startsBubble = part == MessagePart.FULL || part == MessagePart.HEADER ||
+        ((part == MessagePart.BODY_FIRST || part == MessagePart.TABLE_FIRST) && !bodyHasHeader)
+    val endsBubble = part == MessagePart.FULL || part == MessagePart.FOOTER ||
+        part == MessagePart.BODY_LAST || part == MessagePart.TABLE_LAST ||
+        (part == MessagePart.FULL && bodyText != null && !bodyHasFooter)
+    val shownContent = bodyText ?: message.content
     val container = when {
         mine -> MaterialTheme.colorScheme.primaryContainer
         assistant -> MaterialTheme.colorScheme.surfaceContainerLow
@@ -117,6 +134,12 @@ internal fun MessageBubble(
     val shape = when (part) {
         MessagePart.HEADER -> MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
         MessagePart.FOOTER -> MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
+        MessagePart.BODY_FIRST -> if (startsBubble) MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)) else RoundedCornerShape(0.dp)
+        MessagePart.BODY -> RoundedCornerShape(0.dp)
+        MessagePart.BODY_LAST -> MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
+        MessagePart.TABLE_FIRST -> if (startsBubble) MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)) else RoundedCornerShape(0.dp)
+        MessagePart.TABLE -> RoundedCornerShape(0.dp)
+        MessagePart.TABLE_LAST -> MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
         else -> if (assistant) CardDefaults.shape else RoundedCornerShape(
             topStart = 24.dp,
             topEnd = 24.dp,
@@ -151,11 +174,11 @@ internal fun MessageBubble(
                     }
                 }, onLongClick = onLongClick)
                 .padding(start = 14.dp, end = 14.dp,
-                    top = if (part == MessagePart.FOOTER) 10.dp else 12.dp,
-                    bottom = if (part == MessagePart.HEADER) 8.dp else 12.dp),
+                    top = if (bodyPart && !startsBubble) 0.dp else if (part == MessagePart.FOOTER) 10.dp else 12.dp,
+                    bottom = if (bodyPart && !endsBubble) 0.dp else if (part == MessagePart.HEADER) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (assistant) 10.dp else 6.dp)
         ) {
-            if (assistant && part != MessagePart.FOOTER) {
+            if (assistant && startsBubble) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -188,12 +211,19 @@ internal fun MessageBubble(
                     color = if (mine) contentColor else MaterialTheme.colorScheme.primary
                 )
             }
-            if (assistant && part != MessagePart.FOOTER && showReasoning && message.reasoning.isNotBlank()) {
+            val autoReasoningPreview = assistant && part == MessagePart.FULL && showReasoning && !reasoningExpanded &&
+                message.reasoning.isNotBlank() && message.status == MessageStatus.STREAMING && message.content.isBlank()
+            if (assistant && startsBubble && showReasoning && message.reasoning.isNotBlank()) {
                 ReasoningButton(
                     thinking = message.status == MessageStatus.STREAMING && message.content.isBlank(),
                     expanded = reasoningExpanded,
+                    elapsedMs = message.reasoningMs,
+                    messageId = message.id,
                     onToggle = onReasoningToggle
                 )
+                if (autoReasoningPreview) {
+                    ReasoningStreamPanel(message.reasoning)
+                }
             } else if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
                 Text(
                     text = tr(if (reasoningExpanded) "思考过程" else "思考过程 · 点击展开"),
@@ -210,19 +240,28 @@ internal fun MessageBubble(
                     }
                 }
             }
-            if (part != MessagePart.HEADER && message.content.isNotBlank()) {
+            if (tablePage != null) {
+                val tableScroll = tableScrollState ?: rememberScrollState()
+                MarkdownTable(
+                    table = tablePage.table,
+                    columnWidthsDp = tablePage.columnWidthsDp,
+                    showHeader = tablePage.first,
+                    showScrollHint = tablePage.last,
+                    scrollState = tableScroll
+                )
+            } else if (part != MessagePart.HEADER && shownContent.isNotBlank()) {
                 if (markdownEnabled) {
                     // The native TextView is already selectable; wrapping it in SelectionContainer
                     // adds a second selection layer and slows scrolling.
-                    MarkdownMessageText(message.content, contentColor)
+                    MarkdownMessageText(shownContent, contentColor)
                 } else {
                     SelectionContainer {
-                        Text(message.content, color = contentColor, style = MaterialTheme.typography.bodyMedium)
+                        Text(shownContent, color = contentColor, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
             val citations = message.providerContent?.citations.orEmpty()
-            if (part != MessagePart.HEADER && citations.isNotEmpty()) {
+            if (endsBubble && citations.isNotEmpty()) {
                 Text(
                     text = buildAnnotatedString {
                         citations.forEachIndexed { index, citation ->
@@ -236,7 +275,7 @@ internal fun MessageBubble(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            message.attachments.takeIf { part != MessagePart.HEADER }.orEmpty().forEach { attachment ->
+            message.attachments.takeIf { endsBubble }.orEmpty().forEach { attachment ->
                 if (attachment.kind == AttachmentKind.IMAGE) {
                     AttachmentImage(
                         attachment = attachment,
@@ -263,7 +302,7 @@ internal fun MessageBubble(
                     )
                 }
             }
-            if (assistant && part != MessagePart.HEADER) {
+            if (assistant && endsBubble) {
                 AssistantMessageStatus(message, showReasoning)
             } else if (!assistant) {
                 val status = when (message.status) {
@@ -278,7 +317,7 @@ internal fun MessageBubble(
                     color = contentColor.copy(alpha = 0.72f)
                 )
             }
-            message.error?.takeIf { part != MessagePart.HEADER }?.let {
+            message.error?.takeIf { endsBubble }?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelSmall,
@@ -343,12 +382,15 @@ internal fun MessageBubble(
 private fun ReasoningButton(
     thinking: Boolean,
     expanded: Boolean,
+    elapsedMs: Long,
+    messageId: String,
     onToggle: () -> Unit
 ) {
     val expansionState = tr(if (expanded) "已展开" else "已收起")
     Button(
         onClick = onToggle,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .testTag("reasoning-header-$messageId")
             .semantics { stateDescription = expansionState },
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(
@@ -372,16 +414,36 @@ private fun ReasoningButton(
                 )
             }
             Text(
-                text = tr(if (thinking) "思考中" else "思考过程"),
+                text = if (thinking) tr("正在思考") else messageReasoningCompleteLabel(elapsedMs),
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Icon(
                 if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.requiredSize(18.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun messageReasoningCompleteLabel(elapsedMs: Long): String {
+    if (elapsedMs <= 0L) return tr("已思考")
+    return "${tr("已思考")} ${formatReasoningDuration(elapsedMs, chinese = tr("秒") == "秒")}"
+}
+
+internal fun formatReasoningDuration(elapsedMs: Long, chinese: Boolean = true): String {
+    if (elapsedMs <= 0L) return ""
+    val totalSeconds = (elapsedMs / 1_000L).coerceAtLeast(0L)
+    return if (totalSeconds < 60L) {
+        if (chinese) "$totalSeconds 秒" else "$totalSeconds s"
+    } else {
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        if (chinese) "$minutes 分 $seconds 秒" else "$minutes m $seconds s"
     }
 }
 

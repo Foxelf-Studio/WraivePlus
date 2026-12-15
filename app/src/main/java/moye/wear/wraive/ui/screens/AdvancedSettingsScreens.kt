@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,11 +27,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.RevealDirection
+import androidx.wear.compose.material3.RevealValue
+import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.rememberRevealState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import moye.wear.wraive.model.AppPreferences
@@ -53,6 +66,7 @@ import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
 import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearListScreen
+import moye.wear.wraive.ui.components.WearScrollToTopButton
 import moye.wear.wraive.ui.components.WearSelectionField
 import moye.wear.wraive.ui.components.WearSelectionButton
 import moye.wear.wraive.ui.components.WearTextField
@@ -79,22 +93,36 @@ fun TranslationScreen(
     var running by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(TranslationDialog.NONE) }
     var pendingPresets by remember { mutableStateOf(emptyList<String>()) }
+    var pendingRemovedPresets by remember { mutableStateOf(emptySet<String>()) }
     val currentPersistedPresets by rememberUpdatedState(targetLanguagePresets)
     val savePresets by rememberUpdatedState(onSaveTargetLanguagePresets)
     val translateNow by rememberUpdatedState(translate)
-    val presets = remember(targetLanguagePresets, pendingPresets) {
-        AppPreferences.normalizedTranslationTargetLanguages(targetLanguagePresets + pendingPresets)
+    val presets = remember(targetLanguagePresets, pendingPresets, pendingRemovedPresets) {
+        AppPreferences.normalizedTranslationTargetLanguages(
+            (targetLanguagePresets + pendingPresets).filterNot {
+                it in pendingRemovedPresets || it == AppPreferences.CLASSICAL_TO_VERNACULAR_TARGET
+            }
+        )
     }
     LaunchedEffect(targetLanguagePresets) {
         // Keep new names selectable until the preferences flow acknowledges the save.
         pendingPresets = pendingPresets - targetLanguagePresets.toSet()
+        pendingRemovedPresets = pendingRemovedPresets.intersect(targetLanguagePresets.toSet())
     }
-    val targetLanguage = chosenTarget ?: presets.first()
+    val targetLanguage = chosenTarget?.takeIf {
+        it in presets || it == AppPreferences.CLASSICAL_TO_VERNACULAR_TARGET
+    } ?: presets.first()
     val eligibleAssistants = assistants.filter { it.model != null }
     val assistant = eligibleAssistants.firstOrNull { it.id == chosenAssistantId }
         ?: eligibleAssistants.firstOrNull()
     val scope = rememberCoroutineScope()
-    WearListScreen("翻译工作台") {
+    val listState = rememberTransformingLazyColumnState()
+    val targetListState = rememberTransformingLazyColumnState()
+    WearListScreen(
+        "翻译工作台",
+        scrollState = listState,
+        edgeButton = { WearScrollToTopButton(listState) }
+    ) {
         item {
             WearActionButton(
                 label = "目标语言",
@@ -188,27 +216,67 @@ fun TranslationScreen(
         }
     }
     val selectingTarget = dialog == TranslationDialog.TARGET
+    val classicalTarget = AppPreferences.CLASSICAL_TO_VERNACULAR_TARGET
     TranslationPickerDialog(
         visible = selectingTarget,
         title = "选择目标语言",
+        scrollState = targetListState,
         onDismiss = { if (dialog == TranslationDialog.TARGET) dialog = TranslationDialog.NONE },
         onClosed = {
             if (dialog == TranslationDialog.CLOSING_TARGET_FOR_ADD) dialog = TranslationDialog.ADD_TARGET
         }
     ) {
+        item(key = "translation-language:classical-to-vernacular") {
+            WearSelectionButton(
+                label = classicalTarget,
+                onClick = {
+                    if (dialog == TranslationDialog.TARGET) {
+                        chosenTarget = classicalTarget
+                        dialog = TranslationDialog.NONE
+                    }
+                },
+                selected = targetLanguage == classicalTarget,
+                enabled = selectingTarget,
+                modifier = Modifier.testTag("translation-classical-target")
+            )
+        }
         presets.forEach { language ->
             item(key = "translation-language:$language") {
-                WearSelectionButton(
-                    label = language,
-                    onClick = {
-                        if (dialog == TranslationDialog.TARGET) {
-                            chosenTarget = language
-                            dialog = TranslationDialog.NONE
+                val select = {
+                    if (dialog == TranslationDialog.TARGET) {
+                        chosenTarget = language
+                        dialog = TranslationDialog.NONE
+                    }
+                }
+                if (language in AppPreferences.DEFAULT_TRANSLATION_TARGET_LANGUAGES) {
+                    WearSelectionButton(
+                        label = language,
+                        onClick = select,
+                        selected = targetLanguage == language,
+                        enabled = selectingTarget
+                    )
+                } else {
+                    TranslationPresetRow(
+                        language = language,
+                        selected = targetLanguage == language,
+                        enabled = selectingTarget,
+                        listState = targetListState,
+                        onSelect = select,
+                        onDelete = {
+                            if (dialog == TranslationDialog.TARGET) {
+                                val remaining = AppPreferences.normalizedTranslationTargetLanguages(
+                                    (currentPersistedPresets + pendingPresets).filterNot {
+                                        it == language || it in pendingRemovedPresets
+                                    }
+                                )
+                                pendingPresets = pendingPresets - language
+                                pendingRemovedPresets = pendingRemovedPresets + language
+                                if (chosenTarget == language) chosenTarget = remaining.first()
+                                savePresets(remaining)
+                            }
                         }
-                    },
-                    selected = targetLanguage == language,
-                    enabled = selectingTarget
-                )
+                    )
+                }
             }
         }
         item(key = "translation-add-language") {
@@ -228,12 +296,14 @@ fun TranslationScreen(
         onDismiss = { if (dialog == TranslationDialog.ADD_TARGET) dialog = TranslationDialog.NONE },
         onSave = { language ->
             if (dialog == TranslationDialog.ADD_TARGET) {
+                if (language == AppPreferences.CLASSICAL_TO_VERNACULAR_TARGET) return@AddTargetLanguageDialog
                 val latestPresets = AppPreferences.normalizedTranslationTargetLanguages(
-                    currentPersistedPresets + pendingPresets
+                    (currentPersistedPresets + pendingPresets).filterNot { it in pendingRemovedPresets }
                 )
                 chosenTarget = language
                 dialog = TranslationDialog.NONE
                 if (language !in latestPresets) {
+                    pendingRemovedPresets = pendingRemovedPresets - language
                     pendingPresets = pendingPresets + language
                     savePresets(latestPresets + language)
                 }
@@ -243,11 +313,68 @@ fun TranslationScreen(
 }
 
 @Composable
+private fun TranslationPresetRow(
+    language: String,
+    selected: Boolean,
+    enabled: Boolean,
+    listState: TransformingLazyColumnState,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val revealState = rememberRevealState()
+    val deleteLabel = tr("删除语言预设")
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && revealState.currentValue != RevealValue.Covered) {
+            revealState.animateTo(RevealValue.Covered)
+        }
+    }
+    val delete = { if (enabled) onDelete() }
+    val parentConfiguration = LocalViewConfiguration.current
+    val revealConfiguration = remember(parentConfiguration) {
+        object : ViewConfiguration by parentConfiguration {
+            // Wear SwipeToReveal scales slop by 1.2. Match the outer Dialog's
+            // threshold so it cannot steal a slow left swipe before reveal starts.
+            override val touchSlop: Float get() = parentConfiguration.touchSlop / 1.2f
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides revealConfiguration) {
+    SwipeToReveal(
+        revealState = revealState,
+        revealDirection = RevealDirection.RightToLeft,
+        onSwipePrimaryAction = delete,
+        primaryAction = {
+            PrimaryActionButton(
+                onClick = delete,
+                icon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                text = { Text(deleteLabel) },
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer
+            )
+        },
+        modifier = Modifier.fillMaxWidth().testTag("translation-preset:$language")
+    ) {
+        WearSelectionButton(
+            label = language,
+            onClick = onSelect,
+            selected = selected,
+            enabled = enabled,
+            modifier = Modifier.semantics {
+                if (enabled) {
+                    customActions = listOf(CustomAccessibilityAction(deleteLabel) { onDelete(); true })
+                }
+            }
+        )
+    }
+    }
+}
+
+@Composable
 private fun TranslationPickerDialog(
     visible: Boolean,
     title: String,
     onDismiss: () -> Unit,
     onClosed: () -> Unit = {},
+    scrollState: TransformingLazyColumnState = rememberTransformingLazyColumnState(),
     content: WearFisheyeScope.() -> Unit
 ) {
     val afterClose by rememberUpdatedState(onClosed)
@@ -258,6 +385,7 @@ private fun TranslationPickerDialog(
         WearListScreen(
             title = title,
             modifier = Modifier.selectableGroup(),
+            scrollState = scrollState,
             edgeButton = {
                 EdgeButton(onClick = onDismiss, enabled = visible) { Text(tr("取消")) }
             },
@@ -279,7 +407,7 @@ private fun AddTargetLanguageDialog(
         title = "添加目标语言",
         onDismiss = onDismiss,
         onSave = { onSave(value.trim()) },
-        saveEnabled = value.isNotBlank()
+        saveEnabled = value.isNotBlank() && value.trim() != AppPreferences.CLASSICAL_TO_VERNACULAR_TARGET
     ) {
         item {
             WearTextField(
@@ -523,7 +651,12 @@ fun GlobalSearchScreen(
     var results by remember { mutableStateOf<List<MessageSearchHit>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    WearListScreen("全局搜索") {
+    val listState = rememberTransformingLazyColumnState()
+    WearListScreen(
+        "全局搜索",
+        scrollState = listState,
+        edgeButton = { WearScrollToTopButton(listState) }
+    ) {
         item { WearTextField(query, { query = it }, "搜索消息") }
         item {
             WearActionButton(

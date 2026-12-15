@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.wear.compose.material3.AppScaffold
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.ui.theme.WraiveTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,22 +31,22 @@ class HomeHistoryPagingTest {
 
     @Test
     fun reachingBottomDoesNotPageAndEachFreshUpwardSwipeRevealsOneBatch() {
-        showHome(olderCount = 16)
+        showHome(olderCount = 44)
         compose.onNodeWithText("展开先前的会话").performClick()
 
         scrollToBottom()
-        assertAtBottom(last = 5, remaining = 11)
+        assertAtBottom(last = 5, remaining = 39)
 
         // Start ABOVE the edge, then keep dragging well past it without lifting.
         scrollBy(-48f)
         swipeUpWithTwoMoves()
-        assertAtBottom(last = 5, remaining = 11)
+        assertAtBottom(last = 5, remaining = 39)
 
         // Release before reaching the edge; only the fling covers the rest.
         scrollBy(-175f)
         swipeUpWithTwoMoves(moveMillis = 8, releaseDelayMillis = 0)
         compose.mainClock.advanceTimeBy(1_000)
-        assertAtBottom(last = 5, remaining = 11)
+        assertAtBottom(last = 5, remaining = 39)
 
         scrollBy(-48f)
         list().performRotaryScrollInput {
@@ -55,48 +56,89 @@ class HomeHistoryPagingTest {
             }
         }
         compose.mainClock.advanceTimeBy(500)
-        assertAtBottom(last = 5, remaining = 11)
+        assertAtBottom(last = 5, remaining = 39)
 
         // Tapping the footer does not bypass the required upward gesture.
-        compose.onNodeWithText(remainingText(11)).performTouchInput {
+        compose.onNodeWithText(remainingText(39)).performTouchInput {
             down(center)
             up()
         }
-        assertAtBottom(last = 5, remaining = 11)
+        assertAtBottom(last = 5, remaining = 39)
 
-        swipeUpWithTwoMoves()
+        appendWithoutMovingReadingPosition(last = 5, newLast = 15)
         scrollToBottom()
-        assertAtBottom(last = 10, remaining = 6)
+        assertAtBottom(last = 15, remaining = 29)
 
-        swipeUpWithTwoMoves()
+        appendWithoutMovingReadingPosition(last = 15, newLast = 30)
         scrollToBottom()
-        assertAtBottom(last = 15, remaining = 1)
+        assertAtBottom(last = 30, remaining = 14)
 
         // The last page shows only the remaining row; repeated swipes do not
         // create an extra footer or add any rows.
-        swipeUpWithTwoMoves()
+        appendWithoutMovingReadingPosition(last = 30, newLast = 44)
         scrollToBottom()
-        compose.onNodeWithText(rowTitle(16)).assertIsDisplayed()
-        compose.onNodeWithText(remainingText(1)).assertDoesNotExist()
+        compose.onNodeWithText(rowTitle(44)).assertIsDisplayed()
+        compose.onNodeWithText(remainingText(14)).assertDoesNotExist()
         swipeUpWithTwoMoves()
-        compose.onNodeWithText(rowTitle(16)).assertIsDisplayed()
+        compose.onNodeWithText(rowTitle(44)).assertIsDisplayed()
     }
 
     @Test
     fun collapseResetsThePageSizeToFiveWhenReopened() {
-        showHome(olderCount = 12)
+        showHome(olderCount = 25)
         compose.onNodeWithText("展开先前的会话").performClick()
         scrollToBottom()
         swipeUpWithTwoMoves()
         scrollToBottom()
-        assertAtBottom(last = 10, remaining = 2)
+        assertAtBottom(last = 15, remaining = 10)
 
         scrollBy(-10_000f)
         compose.onNodeWithText("折叠先前的会话").performClick()
         compose.onNodeWithText(rowTitle(1)).assertDoesNotExist()
         compose.onNodeWithText("展开先前的会话").performClick()
         scrollToBottom()
-        assertAtBottom(last = 5, remaining = 7)
+        assertAtBottom(last = 5, remaining = 20)
+        appendWithoutMovingReadingPosition(last = 5, newLast = 15)
+        scrollToBottom()
+        assertAtBottom(last = 15, remaining = 10)
+    }
+
+    @Test
+    @Config(qualifiers = "w240dp-h240dp-round-mdpi")
+    fun roundScreenKeepsTheOldRowInPlaceAsLargerPagesAreAppended() {
+        showHome(olderCount = 46)
+        compose.onNodeWithText("展开先前的会话").performClick()
+        scrollToBottom()
+        assertAtBottom(last = 5, remaining = 41)
+        appendWithoutMovingReadingPosition(last = 5, newLast = 15)
+        scrollToBottom()
+        assertAtBottom(last = 15, remaining = 31)
+        appendWithoutMovingReadingPosition(last = 15, newLast = 30)
+        scrollToBottom()
+        assertAtBottom(last = 30, remaining = 16)
+    }
+
+    @Test
+    @Config(qualifiers = "w192dp-h192dp-round-mdpi")
+    fun smallRoundScreenKeepsTheOldRowWhenTheFooterIsNearTheViewportCenter() {
+        showHome(olderCount = 46)
+        compose.onNodeWithText("展开先前的会话").performClick()
+        scrollToBottom()
+        assertAtBottom(last = 5, remaining = 41)
+        appendWithoutMovingReadingPosition(last = 5, newLast = 15)
+        scrollToBottom()
+        assertAtBottom(last = 15, remaining = 31)
+    }
+
+    @Test
+    @Config(qualifiers = "w240dp-h240dp-round-mdpi")
+    fun fastLoadGestureDoesNotFlingThroughTheNewlyAppendedPage() {
+        showHome(olderCount = 46)
+        compose.onNodeWithText("展开先前的会话").performClick()
+        scrollToBottom()
+        appendWithoutMovingReadingPosition(last = 5, newLast = 15, fast = true)
+        scrollToBottom()
+        assertAtBottom(last = 15, remaining = 31)
     }
 
     private fun showHome(olderCount: Int) {
@@ -136,6 +178,16 @@ class HomeHistoryPagingTest {
     }
 
     private fun scrollToBottom() = scrollBy(10_000f)
+
+    private fun appendWithoutMovingReadingPosition(last: Int, newLast: Int, fast: Boolean = false) {
+        val previous = compose.onNodeWithText(rowTitle(last)).fetchSemanticsNode().boundsInRoot
+        swipeUpWithTwoMoves(moveMillis = if (fast) 8 else 64, releaseDelayMillis = if (fast) 0 else 250)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText(rowTitle(last)).assertIsDisplayed()
+        val after = compose.onNodeWithText(rowTitle(last)).fetchSemanticsNode().boundsInRoot
+        assertEquals("Appending must retain the old row's screen position", previous.top, after.top, 1f)
+        compose.onNodeWithText(rowTitle(newLast)).assertDoesNotExist()
+    }
 
     private fun scrollBy(distance: Float) {
         list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }

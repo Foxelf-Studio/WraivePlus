@@ -33,4 +33,31 @@ class ChatMessageItemsTest {
         assertEquals(MessagePart.FOOTER, after.last().part)
         assertEquals("结论", after.last().message.content)
     }
+
+    @Test
+    fun longBodyChunksKeepOriginalMessageForActionsAndStableMessageKey() {
+        val text = (1..80).joinToString("\n\n") { "段落 $it " + "正文中文和标点。".repeat(30) }
+        val message = ChatMessage(id = "long", conversationId = "chat", role = MessageRole.ASSISTANT, content = text)
+        val items = chatMessageItems(listOf(message), emptyList(), false)
+        assertTrue(items.size > 1)
+        assertEquals("long", items.first().key)
+        assertEquals(MessagePart.BODY_FIRST, items.first().part)
+        assertEquals(MessagePart.BODY_LAST, items.last().part)
+        assertEquals(text, items.joinToString("") { requireNotNull(it.bodyText) })
+        assertTrue(items.all { it.message === message })
+        assertEquals(items.size, items.map { it.key }.distinct().size)
+        val grown = chatMessageItems(listOf(message.copy(content = text + "\n\n继续生成。".repeat(50))), emptyList(), false)
+        items.dropLast(2).forEach { item -> assertEquals(item.bodyText, grown.single { it.key == item.key }.bodyText) }
+    }
+
+    @Test
+    fun expandedReasoningAndChunkedBodyHaveOneMessageHeaderAndDistinctKeys() {
+        val message = ChatMessage(id = "long", conversationId = "chat", role = MessageRole.ASSISTANT,
+            reasoning = "思考\n".repeat(300), content = "正文段落。".repeat(200) + "\n\n" + "第二段。".repeat(200) + "\n\n" + "最后段。".repeat(1000))
+        val items = chatMessageItems(listOf(message), listOf(message.id), true)
+        assertEquals(MessagePart.HEADER, items.first().part)
+        assertEquals("long", items.first().key)
+        assertEquals(items.size, items.map { it.key }.distinct().size)
+        assertEquals(message.content, items.filter { it.bodyText != null }.joinToString("") { it.bodyText.orEmpty() })
+    }
 }

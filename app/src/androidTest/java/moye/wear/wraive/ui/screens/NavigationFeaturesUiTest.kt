@@ -1,11 +1,14 @@
 package moye.wear.wraive.ui.screens
 
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.wear.compose.material3.AppScaffold
 import moye.wear.wraive.ui.theme.WraiveTheme
 import org.junit.Assert.assertTrue
@@ -16,15 +19,13 @@ class NavigationFeaturesUiTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun menuExposesCategoriesAndQuickAsk() {
-        var quickAsk = false
+    fun menuExposesTemporaryConversationManagementAndTools() {
+        var temporaryConversation = false
         compose.setContent {
             WraiveTheme(dynamicColor = false, localeTag = "zh") {
                 AppScaffold {
                     MainMenuScreen(
-                        onNewConversation = {},
-                        onQuickAsk = { quickAsk = true },
-                        newConversationHint = null,
+                        onNewTemporaryConversation = { temporaryConversation = true },
                         onOpenArchive = {},
                         onOpenAssistants = {},
                         onOpenSettings = {},
@@ -34,9 +35,14 @@ class NavigationFeaturesUiTest {
                 }
             }
         }
-        compose.onNodeWithText("快速问答模式").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("快速问答模式").performScrollTo().performClick()
-        assertTrue(quickAsk)
+        assertTrue(compose.onAllNodes(hasText("新对话")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("临时对话").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(temporaryConversation)
+        compose.onNodeWithText("快速问答模式").assertDoesNotExist()
+        listOf("管理助手", "全局搜索", "翻译工作台", "归档会话", "设置").forEach { label ->
+            compose.onNode(hasScrollAction()).performScrollToNode(hasText(label))
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
     }
 
     @Test

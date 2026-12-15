@@ -7,12 +7,16 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.wear.compose.material3.Button
@@ -44,14 +48,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.RevealDirection
 import androidx.wear.compose.material3.RevealState
@@ -70,6 +77,7 @@ import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearListScreen
 import moye.wear.wraive.ui.components.WearInfoCard
 import moye.wear.wraive.ui.components.WearSectionHeader
+import moye.wear.wraive.ui.components.WearScrollToTopButton
 import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.tr
 
@@ -110,6 +118,7 @@ fun ConversationsScreen(
     // Kept in the HOME back-stack entry: opening a chat and coming back must
     // not collapse the list. A fresh app launch starts from 0 again.
     var olderShown by rememberSaveable { mutableIntStateOf(0) }
+    var olderPage by rememberSaveable { mutableIntStateOf(0) }
     val olderCount by rememberUpdatedState(older.size)
     val currentLimit = olderShown
 
@@ -119,56 +128,17 @@ fun ConversationsScreen(
             listState = listState,
             pageLimit = currentLimit,
             canLoad = { olderShown == currentLimit && currentLimit in 1 until olderCount },
-            onLoad = { olderShown += OlderHistoryPageSize }
+            onLoad = {
+                olderPage += 1
+                olderShown = (olderShown + OlderHistoryPageSize * olderPage).coerceAtMost(olderCount)
+            }
         ),
         scrollState = listState,
-        edgeButton = onMenu?.let { openMenu ->
-            {
-                EdgeButton(onClick = openMenu, modifier = Modifier.hapticTap()) {
-                    Icon(Icons.Default.Menu, contentDescription = tr("打开菜单"))
-                }
-            }
-        }
+        edgeButton = if (archived) null else ({ WearScrollToTopButton(listState) })
     ) {
         if (!archived && onNewConversation != null) {
             item(key = "new-conversation") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    WearActionButton(
-                        label = "新对话",
-                        onClick = onNewConversation,
-                        icon = Icons.Default.Add,
-                        primary = true,
-                        secondary = newConversationHint,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (onSearch != null) {
-                        Button(
-                            onClick = onSearch,
-                            modifier = Modifier.size(52.dp).hapticTap(),
-                            shape = RoundedCornerShape(18.dp),
-                            contentPadding = PaddingValues(0.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Search,
-                                    contentDescription = tr("全局搜索"),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                HomeActionsRow(onNewConversation, newConversationHint, onMenu, onSearch)
             }
         }
         if (conversations.isEmpty()) {
@@ -216,7 +186,10 @@ fun ConversationsScreen(
                         label = if (expanded) "折叠先前的会话" else "展开先前的会话",
                         secondary = tr("共 %d 条").format(older.size),
                         icon = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        onClick = { olderShown = if (expanded) 0 else OlderHistoryPageSize }
+                        onClick = {
+                            olderPage = if (expanded) 0 else 1
+                            olderShown = if (expanded) 0 else OlderHistoryPageSize.coerceAtMost(older.size)
+                        }
                     )
                 }
                 if (olderShown > 0) {
@@ -235,7 +208,9 @@ fun ConversationsScreen(
                         }
                     }
                     if (olderShown < older.size) {
-                        item(key = "older-more") {
+                        // This marker moves when a page is appended. A distinct key
+                        // prevents it from dragging the scroll anchor to the new end.
+                        item(key = "older-more-$olderShown") {
                             WearSectionHeader("↑  ${tr("还剩 %d 条").format(older.size - olderShown)}")
                         }
                     }
@@ -261,6 +236,92 @@ fun ConversationsScreen(
             conversation?.let(onDelete)
         }
     )
+}
+
+@Composable
+internal fun HomeActionsRow(
+    onNewConversation: () -> Unit,
+    newConversationHint: String?,
+    onMenu: (() -> Unit)?,
+    onSearch: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = maxWidth < 180.dp
+        val actionSize = 52.dp
+        val labelStyle = if (compact) {
+            MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp)
+        } else MaterialTheme.typography.labelMedium
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = onNewConversation,
+                modifier = Modifier.weight(1f).height(actionSize).hapticTap(),
+                contentPadding = PaddingValues(horizontal = if (compact) 2.dp else 5.dp, vertical = 0.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            ) {
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        Modifier.testTag("home-new-conversation-label"),
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null,
+                            modifier = Modifier.size(if (compact) 14.dp else 20.dp).testTag("home-new-conversation-add"))
+                        Text(tr("新对话"), style = labelStyle, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                    newConversationHint?.takeIf(String::isNotBlank)?.let { hint ->
+                        Text(tr(hint), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            onMenu?.let { openMenu ->
+                Button(
+                    onClick = openMenu,
+                    modifier = Modifier.size(actionSize).hapticTap(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Menu, contentDescription = tr("打开菜单"), modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+            onSearch?.let { search ->
+                Button(
+                    onClick = search,
+                    modifier = Modifier.size(actionSize).hapticTap(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Search, contentDescription = tr("全局搜索"), modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Observe at Initial so this sees the down position before any scrolling in the

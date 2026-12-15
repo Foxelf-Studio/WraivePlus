@@ -76,7 +76,9 @@ class NavigationUiTest {
             scrollToEdge("打开菜单")
             capture("home-menu-edge")
             compose.onNodeWithContentDescription("打开菜单").performClick()
-            compose.onNodeWithText("新对话").assertIsDisplayed()
+            assertEquals(0, compose.onAllNodes(hasText("新对话")).fetchSemanticsNodes().size)
+            compose.onNodeWithText("临时对话").assertIsDisplayed()
+            compose.onNodeWithText("快速问答模式").assertDoesNotExist()
             capture("menu")
             scrollToText("归档会话")
             compose.onNodeWithText("归档会话").performClick()
@@ -166,9 +168,6 @@ class NavigationUiTest {
                 AppScaffold {
                     CompositionLocalProvider(LocalWearBackAction provides { navigationBackCalls++ }) {
                         MainMenuScreen(
-                            onNewConversation = {},
-                            onQuickAsk = {},
-                            newConversationHint = null,
                             onOpenArchive = {},
                             onOpenAssistants = {},
                             onOpenSettings = {},
@@ -189,7 +188,9 @@ class NavigationUiTest {
         compose.onNodeWithText("选择供应商").assertIsDisplayed()
         compose.onAllNodes(hasContentDescription("返回")).onLast().performClick()
         compose.onNodeWithText("选择供应商").assertDoesNotExist()
-        compose.onNodeWithText("新对话").assertIsDisplayed()
+        scrollToText("临时对话")
+        compose.onNodeWithText("临时对话").assertIsDisplayed()
+        compose.onNodeWithText("快速问答模式").assertDoesNotExist()
         assertEquals("The dialog back button must not pop the menu route", 0, navigationBackCalls)
     }
 

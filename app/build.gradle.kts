@@ -22,7 +22,7 @@ android {
         applicationId = "moye.wear.wraive.fe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
+        versionCode = 24
         versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.markwon.inline.parser)
 
     testImplementation(libs.junit)
+    testImplementation("com.squareup.okhttp3:mockwebserver:5.4.0")
     testImplementation(libs.robolectric)
     testImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation(libs.androidx.espresso.core)

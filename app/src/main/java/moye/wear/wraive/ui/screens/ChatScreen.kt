@@ -14,18 +14,23 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -50,8 +55,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -63,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,8 +86,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -121,7 +127,7 @@ import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
 import moye.wear.wraive.ui.components.MessageBubble
 import moye.wear.wraive.ui.components.MessagePart
-import moye.wear.wraive.ui.components.chatMessageItems
+import moye.wear.wraive.ui.components.rememberPreparedChatItems
 import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
@@ -181,6 +187,7 @@ fun ChatScreen(
     assistantName: String = "",
     hasOlderMessages: Boolean = false,
     onLoadOlderMessages: () -> Unit = {},
+    onLoadLatestDisplayMessages: (() -> Unit)? = null,
     listState: LazyListState? = null,
     scrollAnchor: Pair<Int, Int>? = null,
     onScrollAnchorHandled: () -> Unit = {},
@@ -190,7 +197,11 @@ fun ChatScreen(
     onSearchTargetHandled: (String) -> Unit = {},
     minimalInputButtons: Boolean = false,
     loadTimelineMessages: (suspend () -> List<ChatMessage>)? = null,
-    onNavigateToTimelineMessage: ((String) -> Unit)? = null
+    onNavigateToTimelineMessage: ((String) -> Unit)? = null,
+    materializeAllBodyChunks: Boolean = false,
+    initialReasoningEnabled: Boolean = false,
+    onReasoningOverrideChange: ((Boolean) -> Unit)? = null,
+    onSendWithReasoning: ((String, List<Attachment>, Boolean) -> Unit)? = null
 ) {
     val state = listState ?: rememberLazyListState()
     var anchorHandled by remember(conversation.id, scrollAnchor) { mutableStateOf(false) }
@@ -212,6 +223,7 @@ fun ChatScreen(
     val focusRequester = remember { FocusRequester() }
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
     val context = LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
     // Keep the reading position when a full-screen destination (message actions, image
     // preview, etc.) leaves this composition. Resetting followLatest to true here used
     // to snap the chat back to the newest message on return.
@@ -252,24 +264,52 @@ fun ChatScreen(
         knownMessageCount = messages.size
     }
     var lastMessageLayoutRevision by remember(conversation.id) { mutableIntStateOf(0) }
+    val tableScrollStates = remember(conversation.id) { LinkedHashMap<String, ScrollState>(16, 0.75f, true) }
     var expandedReasoningIds by rememberSaveable(conversation.id) { mutableStateOf(emptyList<String>()) }
-    val chatItems = remember(messages, expandedReasoningIds, showReasoning) {
-        chatMessageItems(messages, expandedReasoningIds, showReasoning)
+    var localReasoningEnabled by rememberSaveable(conversation.id) {
+        mutableStateOf(conversation.reasoningOverride ?: (!conversation.quickAsk && initialReasoningEnabled))
     }
+    var localReasoningOverrideSet by rememberSaveable(conversation.id) {
+        mutableStateOf(conversation.reasoningOverride != null)
+    }
+    // A request-mode toggle must not hide reasoning already in the history.
+    // A local toggle upgrades legacy quick-ask before persistence emits its copy.
+    val effectiveShowReasoning = showReasoning &&
+        !(conversation.quickAsk && conversation.reasoningOverride == null && !localReasoningOverrideSet)
+    val preparedChat = rememberPreparedChatItems(conversation.id, messages, expandedReasoningIds, effectiveShowReasoning,
+        markdownEnabled, materializeAllBodyChunks)
+    val chatItems = preparedChat.items
+    val renderReady = preparedChat.matches(messages, expandedReasoningIds, effectiveShowReasoning, markdownEnabled)
     val loadOlderOffset = if (hasOlderMessages) 1 else 0
-    val bottomIndex = if (messages.isEmpty()) 2 else chatItems.size + 1 + loadOlderOffset
+    val preparingMessage = messages.isNotEmpty() && !renderReady && chatItems.isEmpty()
+    val bottomIndex = if (messages.isEmpty()) 2 + loadOlderOffset
+        else chatItems.size + 1 + loadOlderOffset + if (preparingMessage) 1 else 0
+    var initialPositioned by rememberSaveable(conversation.id) { mutableStateOf(false) }
+    LaunchedEffect(conversation.id, renderReady, preparedChat, messages.lastOrNull()?.updatedAt, bottomIndex, scrollAnchor, searchTargetMessageId) {
+        if (!initialPositioned && (renderReady || preparingMessage) && messages.isNotEmpty()) {
+            if (followLatest && !searchJumpActive && searchTargetMessageId == null && scrollAnchor == null) {
+                // Set the first data layout's anchor before LazyColumn measures the top
+                // of a long page. Subsequent stream growth uses the normal follower below.
+                state.requestScrollToItem(bottomIndex)
+            } else if (!followLatest && !searchJumpActive && searchTargetMessageId == null && scrollAnchor == null) {
+                state.requestScrollToItem(0)
+            }
+            initialPositioned = true
+        }
+    }
 
     // Search opens a conversation with only the newest page materialized. Expand one
     // page at a time until the stable message id is present, then scroll by its
     // rendered item key (not by a stale global offset). Never hand this path to the
     // latest-message follower: a search result is an explicit reading position.
-    LaunchedEffect(searchTargetMessageId, searchTargetReady, messages.size, hasOlderMessages, chatItems.size) {
+    LaunchedEffect(searchTargetMessageId, searchTargetReady, renderReady, preparedChat, messages.size, hasOlderMessages, chatItems.size) {
         val targetId = searchTargetMessageId ?: return@LaunchedEffect
-        if (!searchTargetReady) return@LaunchedEffect
+        if (!searchTargetReady || !renderReady) return@LaunchedEffect
         if (messages.isEmpty() && !hasOlderMessages) {
             onSearchTargetHandled(targetId)
             return@LaunchedEffect
         }
+        if (!initialPositioned) return@LaunchedEffect
         if (messages.isEmpty()) return@LaunchedEffect
         searchJumpActive = true
         followLatest = false
@@ -278,7 +318,7 @@ fun ChatScreen(
             state.scrollToItem(targetItem + 1 + loadOlderOffset, 16)
             onSearchTargetHandled(targetId)
         } else if (hasOlderMessages) {
-            onLoadOlderMessages()
+            onLoadLatestDisplayMessages?.invoke() ?: onLoadOlderMessages()
         } else {
             // The row may have been deleted between search and opening the chat.
             // Clear the request rather than leaving an anchor that can hit a later row.
@@ -361,10 +401,10 @@ fun ChatScreen(
         }
     }
     // Follow measured growth instead of restarting an animation for every token.
-    LaunchedEffect(state, conversation.id, bottomIndex, lastMessageLayoutRevision,
+    LaunchedEffect(state, conversation.id, bottomIndex, renderReady, lastMessageLayoutRevision,
         followLatest, searchJumpActive, searchTargetMessageId,
         state.isScrollInProgress, state.canScrollForward) {
-        if (!searchJumpActive && searchTargetMessageId == null && followLatest && messages.isNotEmpty() &&
+        if ((renderReady || preparingMessage) && !searchJumpActive && searchTargetMessageId == null && followLatest && messages.isNotEmpty() &&
             !state.isScrollInProgress
         ) {
             val lastVisible = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index
@@ -380,8 +420,18 @@ fun ChatScreen(
     // height (including its collapse animation) to reach zero before replacing it.
     // Unknown height is not hidden; this also prevents a first-frame jump flash.
     var bottomControlHeight by remember(conversation.id) { mutableIntStateOf(-1) }
+    var bottomControlRestHeight by remember(conversation.id) { mutableIntStateOf(0) }
+    var bottomActionsPresent by remember(conversation.id) { mutableStateOf(false) }
+    val bottomControlCollapsed by remember(conversation.id) {
+        derivedStateOf {
+            bottomControlRestHeight > 0 && bottomControlHeight in 0..(bottomControlRestHeight * 3 / 10)
+        }
+    }
+    val jumpAvailable by remember(state, conversation.id) {
+        derivedStateOf { !followLatest && state.canScrollForward && bottomControlCollapsed }
+    }
     val jumpVisible by remember(state, conversation.id) {
-        derivedStateOf { !followLatest && state.canScrollForward && bottomControlHeight == 0 }
+        derivedStateOf { jumpAvailable && !state.isScrollInProgress }
     }
     val timeline = remember(conversation.id) { MutableTransitionState(false) }
     var timelineMessages by remember(conversation.id) { mutableStateOf<List<ChatMessage>?>(null) }
@@ -438,21 +488,23 @@ fun ChatScreen(
                 val size = EdgeButtonSize.ExtraSmall
                 EdgeButton(
                     onClick = if (generating) onStop else ({ showInput = true }),
-                    modifier = Modifier.fillMaxWidth().hapticTap(generating)
+                    enabled = generating,
+                        modifier = Modifier.fillMaxWidth()
+                            .onSizeChanged {
+                                bottomControlHeight = it.height
+                                if (it.height > 0 && (!state.isScrollInProgress || bottomControlRestHeight == 0)) {
+                                    bottomControlRestHeight = maxOf(bottomControlRestHeight, it.height)
+                                }
+                            }
                         .testTag("chat-bottom-control")
-                        .onSizeChanged { bottomControlHeight = it.height },
+                        .then(if (generating) Modifier.hapticTap() else
+                            Modifier.alpha(0f).clearAndSetSemantics {}),
                     buttonSize = size,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (generating) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        contentColor = if (generating) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimary
-                        }
+                        containerColor = if (generating) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.primary,
+                        contentColor = if (generating) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     Icon(
@@ -475,7 +527,14 @@ fun ChatScreen(
                     .requestFocusOnHierarchyActive()
                     .rotaryScrollable(rotaryBehavior, focusRequester),
                 state = state,
-                contentPadding = contentPadding
+                // The overlay reaches 70dp above the bottom (48dp + 22dp).
+                // Keep the last bubble/attachment at least 4dp above its top.
+                contentPadding = if (generating) contentPadding else PaddingValues(
+                    start = contentPadding.calculateStartPadding(layoutDirection),
+                    top = contentPadding.calculateTopPadding(),
+                    end = contentPadding.calculateEndPadding(layoutDirection),
+                    bottom = maxOf(contentPadding.calculateBottomPadding(), 74.dp)
+                )
             ) {
                 item(key = "chat-title") {
                     ListHeader(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
@@ -506,17 +565,41 @@ fun ChatScreen(
                         }
                     }
                 }
+                if (preparingMessage) {
+                    item(key = "chat-preparing") {
+                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ListHeader(Modifier.fillMaxWidth()) {
+                                Text(assistantName.ifBlank { tr("助手") }, color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text("…", Modifier.testTag("chat-preparing-body"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 items(chatItems, key = { it.key }, contentType = {
-                    if (it.part == MessagePart.FULL) it.message.role else it.part
+                    if (it.part == MessagePart.FULL) it.message.role else if (it.tablePage != null) "table-page" else it.part
                 }) { item ->
                     val message = item.message
+                    val tableScrollState = item.tablePage?.let {
+                        tableScrollStates[message.id] ?: ScrollState(0).also { state ->
+                            tableScrollStates[message.id] = state
+                            if (tableScrollStates.size > 32) tableScrollStates.remove(tableScrollStates.keys.first())
+                        }
+                    }
                     MessageBubble(
                         message = message,
                         part = item.part,
                         reasoningText = item.reasoningText,
+                        bodyText = item.bodyText,
+                        bodyHasHeader = item.bodyHasHeader,
+                        bodyHasFooter = item.bodyHasFooter,
+                        tablePage = item.tablePage,
+                        tableScrollState = tableScrollState,
                         reasoningExpanded = message.id in expandedReasoningIds,
                         assistantName = assistantName,
-                        showReasoning = showReasoning,
+                        showReasoning = effectiveShowReasoning,
                         markdownEnabled = markdownEnabled,
                         onLongClick = { onMessageActions(message) },
                         onReasoningToggle = {
@@ -525,24 +608,41 @@ fun ChatScreen(
                             expandedReasoningIds = if (expanding) expandedReasoningIds + message.id
                                 else expandedReasoningIds - message.id
                         },
-                        modifier = Modifier.testTag("message-${item.key}")
+                        modifier = Modifier.testTag(if (item.part == MessagePart.BODY_FIRST) "message-${message.id}" else "message-${item.key}")
                             .onSizeChanged {
-                                if (message.id == messages.lastOrNull()?.id) lastMessageLayoutRevision++
+                                if (item.key == chatItems.lastOrNull()?.key) lastMessageLayoutRevision++
                             }
-                            .padding(bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER) 8.dp else 0.dp)
+                            .padding(bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER || item.part == MessagePart.BODY_LAST) 8.dp else 0.dp)
                     )
                 }
-                item(key = "chat-bottom") { Spacer(Modifier.fillMaxWidth().height(8.dp).testTag("chat-bottom")) }
+                item(key = "chat-bottom") {
+                    Spacer(Modifier.fillMaxWidth().height(8.dp)
+                        .testTag(if (preparingMessage) "chat-preparing-bottom" else "chat-bottom"))
+                }
             }
         }
+        ChatBottomActions(
+            visible = !generating && bottomControlHeight > bottomControlRestHeight * 3 / 10 && !timelineActive,
+            reasoningEnabled = localReasoningEnabled,
+            onReasoningToggle = {
+                val next = !localReasoningEnabled
+                localReasoningEnabled = next
+                localReasoningOverrideSet = true
+                onReasoningOverrideChange?.invoke(next)
+            },
+            onInput = { showInput = true },
+            modifier = Modifier.align(Alignment.BottomCenter),
+            onPresenceChange = { bottomActionsPresent = it }
+        )
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
         // scrolls back to the newest message; holding it for 0.5s opens the input
         // sheet.
-        val jumpAlpha by animateFloatAsState(if (jumpVisible) 1f else 0f, tween(140), label = "jump-alpha")
-        val jumpScale by animateFloatAsState(if (jumpVisible) 1f else 0.72f, tween(140), label = "jump-scale")
+        val jumpAlpha by animateFloatAsState(if (jumpVisible && !bottomActionsPresent) 1f else 0f, tween(140), label = "jump-alpha")
+        val jumpScale by animateFloatAsState(if (jumpVisible && !bottomActionsPresent) 1f else 0.72f, tween(140), label = "jump-scale")
         // Remove immediately when the edge control reappears; its return must
         // not overlap the jump button's fade-out or leave an invisible hit target.
-        if (jumpVisible && jumpAlpha > 0.02f) {
+        // Scrolling alone keeps the node until its 1.1.1 fade-out completes.
+        if (jumpAvailable && !bottomActionsPresent && jumpAlpha > 0.02f) {
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp)
@@ -679,7 +779,11 @@ fun ChatScreen(
             showInput = false
             clearDraftAfterInputExit = true
             if (!conversation.temporary) draftStore.clear(conversation.id)
-            onSend(text, attachments)
+            if (localReasoningOverrideSet && onSendWithReasoning != null) {
+                onSendWithReasoning(text, attachments, localReasoningEnabled)
+            } else {
+                onSend(text, attachments)
+            }
         },
         onClosed = {
             if (clearDraftAfterInputExit) {

@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,7 +19,9 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
@@ -65,8 +68,61 @@ class ChatTimelineTest {
         assertEquals(renderedIndex + 2, chatTimelineIndex(items, secondPrompt.id, hasOlder = true))
         assertEquals(renderedIndex + 1, chatTimelineIndex(items, secondPrompt.id, hasOlder = false))
         assertNull(chatTimelineIndex(items, "missing", hasOlder = true))
-        assertEquals(listOf(secondPrompt, firstPrompt), chatTimelineRounds(messages))
+        assertEquals(listOf(firstPrompt, secondPrompt), chatTimelineRounds(messages.asReversed()))
         assertTrue(chatTimelineRounds(listOf(stream)).isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "w240dp-h240dp-round-mdpi")
+    fun overlayUsesCenteredInscribedPanelAndHasNoCloseButton() {
+        compose.runOnIdle {
+            assertTrue("This regression check must exercise a round display",
+                compose.activity.resources.configuration.isScreenRound)
+        }
+        compose.setContent {
+            TimelineFixture(
+                messages = listOf(secondPrompt, firstPrompt),
+                hasOlderMessages = true
+            )
+        }
+        val panel = compose.onNodeWithTag("chat-timeline")
+        panel.assertIsDisplayed()
+        compose.onNodeWithTag("chat-timeline-title").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").assertDoesNotExist()
+
+        val panelBounds = panel.fetchSemanticsNode().boundsInRoot
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val center = rootBounds.center
+        val panelCornerRadius = listOf(
+            panelBounds.topLeft, panelBounds.topRight, panelBounds.bottomLeft, panelBounds.bottomRight
+        ).maxOf { (it - center).getDistance() }
+        val circularRadius = minOf(rootBounds.width, rootBounds.height) / 2f
+        assertTrue("Timeline panel must fit inside the circular display: $panelBounds vs $rootBounds",
+            panelCornerRadius <= circularRadius)
+        assertTrue("Timeline panel should be centered", (panelBounds.center - center).getDistance() <= 1f)
+        val titleBounds = compose.onNodeWithTag("chat-timeline-title").fetchSemanticsNode().boundsInRoot
+        assertTrue("Title should be horizontally centered in the panel",
+            kotlin.math.abs(titleBounds.center.x - panelBounds.center.x) <= 1f)
+    }
+
+    @Test
+    fun timelineShowsOldestRoundAtTopAndLoadOlderEntryBeforeIt() {
+        compose.setContent {
+            TimelineFixture(
+                messages = listOf(secondPrompt, firstPrompt),
+                hasOlderMessages = true
+            )
+        }
+        val list = compose.onNodeWithTag("chat-timeline-list")
+        list.assertIsDisplayed()
+        // Use semantics geometry rather than viewport-dependent lazy-list indices.
+        val olderBounds = compose.onNodeWithTag("chat-timeline-load-older")
+            .fetchSemanticsNode().boundsInRoot
+        val firstBounds = compose.onNodeWithTag("chat-timeline-round-first")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Older-history entry should precede the oldest loaded prompt", olderBounds.top < firstBounds.top)
+        assertTrue("Timeline header belongs above its scrolling content", compose.onNodeWithTag("chat-timeline-title")
+            .fetchSemanticsNode().boundsInRoot.bottom <= olderBounds.top)
     }
 
     @Test
@@ -215,6 +271,23 @@ class ChatTimelineTest {
                     onLoadOlderMessages = onLoadOlderMessages
                 )
             }
+        }
+    }
+
+    @Composable
+    private fun TimelineFixture(
+        messages: List<ChatMessage>,
+        hasOlderMessages: Boolean
+    ) {
+        WraiveTheme(dynamicColor = false, localeTag = "en", themeMode = "dark") {
+            ChatTimelineOverlay(
+                visibility = remember { MutableTransitionState(true) },
+                messages = messages,
+                hasOlderMessages = hasOlderMessages,
+                onLoadOlderMessages = {},
+                onSelect = {},
+                onDismiss = {}
+            )
         }
     }
 

@@ -2,6 +2,7 @@ package moye.wear.wraive.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,38 +40,55 @@ import moye.wear.wraive.ui.tr
  * squeezing every cell into the screen width.
  */
 @Composable
-internal fun MarkdownTable(table: MarkdownTableBlock) {
+internal fun MarkdownTable(
+    table: MarkdownTableBlock,
+    columnWidthsDp: List<Float>? = null,
+    showHeader: Boolean = true,
+    showScrollHint: Boolean = true,
+    scrollState: ScrollState = rememberScrollState()
+) {
     if (table.columns == 0) return
     val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
     val textStyle = MaterialTheme.typography.bodySmall.copy(
         color = MaterialTheme.colorScheme.onSurface
     )
     val headerStyle: TextStyle = textStyle.copy(fontWeight = FontWeight.SemiBold)
-    val widths = remember(table, textStyle, headerStyle, density) {
-        val maxCellPx = with(density) { MAX_CELL_WIDTH.roundToPx() }
-        val minCellPx = with(density) { MIN_CELL_WIDTH.roundToPx() }
-        val horizontalPaddingPx = with(density) { CELL_HORIZONTAL_PADDING.roundToPx() }
-        List(table.columns) { column ->
-            val cells = buildList {
-                add(table.header.getOrElse(column) { "" })
-                table.rows.forEach { add(it.getOrElse(column) { "" }) }
+    val widths = if (columnWidthsDp != null) {
+        // Large tables prepare one shared width vector off the UI thread. Do not rescan all
+        // source rows (or create a TextMeasurer) while composing each six-row page.
+        remember(columnWidthsDp, table.columns) {
+            List(table.columns) { column ->
+                val supplied = columnWidthsDp.getOrNull(column)
+                (supplied?.takeIf { it.isFinite() }?.coerceIn(64f, 236f) ?: 64f).dp
             }
-            val widest = cells.maxOfOrNull { cell ->
-                // Flattened fractions severely underestimate their drawable width. Reserve
-                // the full cell allowance for structured math; the table can scroll sideways.
-                if (containsLatex(cell) && structuredMath.containsMatchIn(cell)) {
-                    return@maxOfOrNull maxCellPx
+        }
+    } else {
+        val measurer = rememberTextMeasurer()
+        remember(table, textStyle, headerStyle, density) {
+            val maxCellPx = with(density) { MAX_CELL_WIDTH.roundToPx() }
+            val minCellPx = with(density) { MIN_CELL_WIDTH.roundToPx() }
+            val horizontalPaddingPx = with(density) { CELL_HORIZONTAL_PADDING.roundToPx() }
+            List(table.columns) { column ->
+                val cells = buildList {
+                    add(table.header.getOrElse(column) { "" })
+                    table.rows.forEach { add(it.getOrElse(column) { "" }) }
                 }
-                measurer.measure(
-                    text = AnnotatedString(renderTableCell(cell)),
-                    style = headerStyle,
-                    softWrap = true,
-                    constraints = Constraints(maxWidth = maxCellPx)
-                ).size.width
-            } ?: 0
-            with(density) {
-                (widest + horizontalPaddingPx).coerceIn(minCellPx, maxCellPx + horizontalPaddingPx).toDp()
+                val widest = cells.maxOfOrNull { cell ->
+                    // Flattened fractions severely underestimate their drawable width. Reserve
+                    // the full cell allowance for structured math; the table can scroll sideways.
+                    if (containsLatex(cell) && structuredMath.containsMatchIn(cell)) {
+                        return@maxOfOrNull maxCellPx
+                    }
+                    measurer.measure(
+                        text = AnnotatedString(renderTableCell(cell)),
+                        style = headerStyle,
+                        softWrap = true,
+                        constraints = Constraints(maxWidth = maxCellPx)
+                    ).size.width
+                } ?: 0
+                with(density) {
+                    (widest + horizontalPaddingPx).coerceIn(minCellPx, maxCellPx + horizontalPaddingPx).toDp()
+                }
             }
         }
     }
@@ -82,23 +100,25 @@ internal fun MarkdownTable(table: MarkdownTableBlock) {
 
     Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            Modifier.fillMaxWidth().horizontalScroll(scrollState)
         ) {
             Column(
                 Modifier.width(totalWidth)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                TableRow(
-                    cells = table.header,
-                    widths = widths,
-                    alignments = table.alignments,
-                    style = headerStyle,
-                    background = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    borderColor = borderColor
-                )
-                table.rows.forEach { row ->
-                    TableDivider(borderColor)
+                if (showHeader) {
+                    TableRow(
+                        cells = table.header,
+                        widths = widths,
+                        alignments = table.alignments,
+                        style = headerStyle,
+                        background = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        borderColor = borderColor
+                    )
+                }
+                table.rows.forEachIndexed { index, row ->
+                    if (showHeader || index > 0) TableDivider(borderColor)
                     TableRow(
                         cells = row,
                         widths = widths,
@@ -110,7 +130,7 @@ internal fun MarkdownTable(table: MarkdownTableBlock) {
                 }
             }
         }
-        if (scrollable) {
+        if (showScrollHint && scrollable) {
             Text(
                 text = tr("表格可左右滑动"),
                 style = MaterialTheme.typography.labelSmall,

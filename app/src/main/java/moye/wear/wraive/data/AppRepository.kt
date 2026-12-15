@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.google.gson.Gson
+import com.google.gson.stream.JsonReader
+import moye.wear.wraive.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -11,6 +13,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moye.wear.wraive.model.AssistantProfile
@@ -40,7 +44,7 @@ import moye.wear.wraive.model.availableApiKeys
 import java.time.Instant
 import java.time.ZoneId
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.io.StringReader
 
 class AppRepository(
     context: Context,
@@ -52,7 +56,10 @@ class AppRepository(
     private val temporaryImagesDir = File(context.cacheDir, "generated_images")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val messageRevision = MutableStateFlow(0L)
-    private val messagePageCache = ConcurrentHashMap<String, CachedMessagePage>()
+    private val messagePageCache = MessagePageCache()
+    private val messageLock = Mutex()
+    @Volatile internal var messagePageDeserializationsForTest: Int = 0
+        private set
 
     private val _providers = MutableStateFlow<List<ProviderConfig>>(emptyList())
     val providers: StateFlow<List<ProviderConfig>> = _providers
@@ -128,7 +135,7 @@ class AppRepository(
     }
 
     fun cachedMessages(conversationId: String, limit: Int): List<ChatMessage>? =
-        messagePageCache[conversationId]
+        messagePageCache.get(conversationId)
             ?.takeIf { it.limit >= limit }
             ?.messages
             ?.takeLast(limit)
@@ -136,26 +143,58 @@ class AppRepository(
     fun observeMessages(conversationId: String, limit: Int? = null) = messageRevision.map {
         if (limit == null) {
             withContext(Dispatchers.IO) {
-                load(
-                    WraiveDatabase.KIND_MESSAGE,
-                    ChatMessage::class.java,
-                    conversationId
-                )
-            }
-        } else {
-            val cached = messagePageCache[conversationId]
-            if (cached != null && cached.limit >= limit) {
-                cached.messages.takeLast(limit)
-            } else {
-                withContext(Dispatchers.IO) {
+                messageLock.withLock {
                     load(
                         WraiveDatabase.KIND_MESSAGE,
                         ChatMessage::class.java,
-                        conversationId,
-                        limit = limit,
-                        newestFirst = true
-                    ).also { messages ->
-                        messagePageCache[conversationId] = CachedMessagePage(limit, messages)
+                        conversationId
+                    )
+                }
+            }
+        } else {
+            withContext(Dispatchers.IO) {
+                messageLock.withLock {
+                    val latest = messagePageCache.get(conversationId)
+                    if (latest != null && latest.limit >= limit) {
+                        latest.messages.takeLast(limit)
+                    } else {
+                        val messages = if (latest == null) {
+                            val rows = database.queryMessagePage(conversationId, limit)
+                            val parsed = rows.mapNotNull(::parseMessageRow)
+                            CachedMessagePage(
+                                limit = limit,
+                                rowCount = rows.size,
+                                cursor = rows.firstOrNull()?.let { MessageCursor(it.createdAt, it.id) },
+                                exhausted = rows.size < limit,
+                                messages = parsed
+                            )
+                        } else if (latest.exhausted || latest.cursor == null) {
+                            latest.copy(limit = limit)
+                        } else {
+                            val delta = (limit - latest.rowCount).coerceAtLeast(0)
+                            if (delta == 0) latest.copy(limit = limit) else {
+                                val olderRows = database.queryMessagePageBefore(
+                                    conversationId,
+                                    latest.cursor.createdAt,
+                                    latest.cursor.id,
+                                    delta
+                                )
+                                val olderMessages = olderRows.mapNotNull(::parseMessageRow)
+                                CachedMessagePage(
+                                    limit = limit,
+                                    rowCount = latest.rowCount + olderRows.size,
+                                cursor = olderRows.firstOrNull()?.let {
+                                        MessageCursor(it.createdAt, it.id)
+                                    } ?: latest.cursor,
+                                    exhausted = olderRows.size < delta,
+                                    // Each SQL page is already chronological; the keyset cursor makes
+                                    // these ranges disjoint, so concatenation preserves exact DB order.
+                                    messages = olderMessages + latest.messages
+                                )
+                            }
+                        }
+                        messagePageCache.put(conversationId, messages)
+                        messages.messages.takeLast(limit)
                     }
                 }
             }
@@ -239,38 +278,63 @@ class AppRepository(
     }
 
     suspend fun deleteConversation(id: String) = withContext(Dispatchers.IO) {
-        deleteOwnedAttachments(messages(id))
-        database.deleteChildren(WraiveDatabase.KIND_MESSAGE, id)
-        database.delete(WraiveDatabase.KIND_CONVERSATION, id)
-        messagePageCache.remove(id)
-        messageRevision.value++
-        refreshConversations()
+        messageLock.withLock {
+            messagePageCache.remove(id)
+            deleteOwnedAttachments(messages(id))
+            database.deleteChildren(WraiveDatabase.KIND_MESSAGE, id)
+            database.delete(WraiveDatabase.KIND_CONVERSATION, id)
+            messageRevision.value++
+            refreshConversations()
+        }
     }
 
     suspend fun upsertMessage(message: ChatMessage, temporary: Boolean = false) =
         withContext(Dispatchers.IO) {
             if (!temporary) {
-                put(
-                    WraiveDatabase.KIND_MESSAGE,
-                    message.id,
-                    message,
-                    parentId = message.conversationId,
-                    updatedAt = message.createdAt
-                )
-                updateMessageCache(message)
-                messageRevision.value++
+                messageLock.withLock {
+                    val oldConversationId = database.messageParentId(message.id)
+                    if (oldConversationId != null && oldConversationId != message.conversationId) {
+                        messagePageCache.remove(oldConversationId)
+                    }
+                    val previousPage = messagePageCache.get(message.conversationId)
+                    val previousMessage = previousPage?.messages?.firstOrNull { it.id == message.id }
+                    // Invalidate before persistence, so no concurrent cached read can observe stale data.
+                    messagePageCache.remove(message.conversationId)
+                    put(
+                        WraiveDatabase.KIND_MESSAGE,
+                        message.id,
+                        message,
+                        parentId = message.conversationId,
+                        updatedAt = message.createdAt
+                    )
+                    // Preserve the decoded page for same-position edits such as streamed deltas.
+                    if (previousPage != null && previousMessage?.createdAt == message.createdAt) {
+                        messagePageCache.put(
+                            message.conversationId,
+                            previousPage.copy(messages = previousPage.messages.map {
+                                if (it.id == message.id) message else it
+                            })
+                        )
+                    }
+                    messageRevision.value++
+                }
             }
         }
 
     suspend fun deleteMessage(id: String) = withContext(Dispatchers.IO) {
-        val message = load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java)
-            .firstOrNull { it.id == id }
-        if (message != null) {
-            deleteOwnedAttachments(listOf(message))
-            removeMessageFromCache(message.conversationId, id)
+        messageLock.withLock {
+            val conversationId = database.messageParentId(id)
+            if (conversationId != null) {
+                messagePageCache.remove(conversationId)
+                val message = database.messagePayload(id)?.let { parseMessagePayload(it) }
+                if (message != null) deleteOwnedAttachments(listOf(message))
+                database.delete(WraiveDatabase.KIND_MESSAGE, id)
+                messageRevision.value++
+            } else {
+                database.delete(WraiveDatabase.KIND_MESSAGE, id)
+                messageRevision.value++
+            }
         }
-        database.delete(WraiveDatabase.KIND_MESSAGE, id)
-        messageRevision.value++
     }
 
     suspend fun deleteMessagesFrom(
@@ -278,28 +342,52 @@ class AppRepository(
         timestamp: Long,
         inclusive: Boolean
     ) = withContext(Dispatchers.IO) {
-        val removed = messages(conversationId).filter {
-            if (inclusive) it.createdAt >= timestamp else it.createdAt > timestamp
-        }
-        deleteOwnedAttachments(removed)
-        database.deleteChildrenFrom(
-            WraiveDatabase.KIND_MESSAGE,
-            conversationId,
-            timestamp,
-            inclusive
-        )
-        messagePageCache[conversationId]?.let { cached ->
-            messagePageCache[conversationId] = cached.copy(
-                messages = cached.messages.filter {
-                    if (inclusive) it.createdAt < timestamp else it.createdAt <= timestamp
-                }
+        messageLock.withLock {
+            messagePageCache.remove(conversationId)
+            val removed = messages(conversationId).filter {
+                if (inclusive) it.createdAt >= timestamp else it.createdAt > timestamp
+            }
+            deleteOwnedAttachments(removed)
+            database.deleteChildrenFrom(
+                WraiveDatabase.KIND_MESSAGE,
+                conversationId,
+                timestamp,
+                inclusive
             )
+            messageRevision.value++
         }
-        messageRevision.value++
     }
 
     suspend fun messages(conversationId: String): List<ChatMessage> = withContext(Dispatchers.IO) {
         load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java, conversationId)
+    }
+
+    /** Small user-turn index for timeline navigation; no body, reasoning, or attachments escape. */
+    suspend fun timelineMessages(conversationId: String): List<TimelineMessage> =
+        withContext(Dispatchers.IO) {
+            val whitespace = Regex("\\s+")
+            buildList {
+                database.forEachMessageTimelineRow(conversationId) { id, createdAt, payload ->
+                    if (BuildConfig.DEBUG) messagePageDeserializationsForTest++
+                    runCatching { readTimelineFields(payload, gson) }
+                        .getOrNull()
+                        ?.takeIf { it.first == moye.wear.wraive.model.MessageRole.USER }
+                        ?.let { (_, content) ->
+                            add(
+                                TimelineMessage(
+                                    id = id,
+                                    createdAt = createdAt,
+                                    snippet = content.orEmpty().replace(whitespace, " ")
+                                        .take(TIMELINE_SNIPPET_LENGTH)
+                                )
+                            )
+                        }
+                }
+            }
+        }
+
+    internal fun resetMessagePageDeserializationsForTest() {
+        messagePageDeserializationsForTest = 0
     }
 
     suspend fun upsertMemory(entry: MemoryEntry) = withContext(Dispatchers.IO) {
@@ -453,8 +541,10 @@ class AppRepository(
         pageSize: Int
     ): Int? = withContext(Dispatchers.IO) {
         require(pageSize > 0)
-        val messages = load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java, conversationId)
-        targetMessagePageLimit(messages, messageId, pageSize)
+        val countFromNewest = database.countMessagesNewerThan(conversationId, messageId) ?: return@withContext null
+        val countIncludingTarget = countFromNewest + 1L
+        val pages = (countIncludingTarget + pageSize - 1) / pageSize
+        (pages * pageSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(pageSize)
     }
 
     suspend fun searchMessages(query: String): List<MessageSearchHit> = withContext(Dispatchers.IO) {
@@ -526,6 +616,7 @@ class AppRepository(
     }
 
     suspend fun restore(snapshot: RepositorySnapshot) = withContext(Dispatchers.IO) {
+      messageLock.withLock {
         deleteOwnedAttachments(load(WraiveDatabase.KIND_MESSAGE, ChatMessage::class.java))
         messagePageCache.clear()
         database.clearAll()
@@ -630,9 +721,11 @@ class AppRepository(
         upsertCloudBackupConfig(snapshot.cloudBackupConfig)
         upsertNetworkProxyConfig(snapshot.networkProxyConfig)
         upsertTranscriptionConfig(snapshot.transcriptionConfig)
+        messagePageCache.clear()
         messageRevision.value++
         refreshAll()
         seedDefaults()
+      }
     }
 
     private suspend fun seedDefaults() {
@@ -872,34 +965,15 @@ class AppRepository(
         database.put(kind, id, gson.toJson(value), parentId, sortOrder, updatedAt)
     }
 
-    private fun updateMessageCache(message: ChatMessage) {
-        val cached = messagePageCache[message.conversationId] ?: return
-        val messages = if (cached.messages.any { it.id == message.id }) {
-            cached.messages
-                .map { if (it.id == message.id) message else it }
-                .sortedWith(compareBy(ChatMessage::createdAt, ChatMessage::id))
-        } else if (
-            cached.messages.size < cached.limit ||
-            message.createdAt >= cached.messages.lastOrNull()?.createdAt.orZero()
-        ) {
-            (cached.messages + message)
-                .sortedWith(compareBy(ChatMessage::createdAt, ChatMessage::id))
-                .takeLast(cached.limit)
-        } else {
-            cached.messages
-        }
-        messagePageCache[message.conversationId] = cached.copy(messages = messages)
+    private fun parseMessageRow(row: MessagePageRow): ChatMessage? {
+        if (BuildConfig.DEBUG) messagePageDeserializationsForTest++
+        return parseMessagePayload(row.payload)
     }
 
-    private fun removeMessageFromCache(conversationId: String, messageId: String) {
-        messagePageCache[conversationId]?.let { cached ->
-            messagePageCache[conversationId] = cached.copy(
-                messages = cached.messages.filterNot { it.id == messageId }
-            )
-        }
-    }
-
-    private fun Long?.orZero(): Long = this ?: 0L
+    private fun parseMessagePayload(payload: String): ChatMessage? =
+        runCatching { gson.fromJson(payload, ChatMessage::class.java) }
+            .onFailure { Log.w(TAG, "Skipping unreadable message row", it) }
+            .getOrNull()
 
     private fun <T> load(
         kind: String,
@@ -953,10 +1027,114 @@ internal fun targetMessagePageLimit(
     return ((countFromNewest + pageSize - 1) / pageSize).coerceAtLeast(1) * pageSize
 }
 
-private data class CachedMessagePage(
+internal data class CachedMessagePage(
     val limit: Int,
+    val rowCount: Int,
+    val cursor: MessageCursor?,
+    val exhausted: Boolean,
     val messages: List<ChatMessage>
 )
+
+internal data class MessageCursor(val createdAt: Long, val id: String)
+
+/** LRU memory budget for decoded message pages. Estimate uses string lengths, never full-text hashes. */
+internal class MessagePageCache(
+    private val maxBytes: Long = DEFAULT_MAX_BYTES,
+    private val maxConversations: Int = DEFAULT_MAX_CONVERSATIONS
+) {
+    private val entries = LinkedHashMap<String, CachedMessagePage>(16, 0.75f, true)
+    private var bytes = 0L
+
+    @Synchronized
+    fun get(conversationId: String): CachedMessagePage? = entries[conversationId]
+
+    @Synchronized
+    fun put(conversationId: String, page: CachedMessagePage) {
+        entries.remove(conversationId)?.let { bytes -= it.estimatedBytes() }
+        val entryBytes = page.estimatedBytes()
+        if (entryBytes > maxBytes || maxConversations <= 0 || maxBytes <= 0L) return
+        entries[conversationId] = page
+        bytes += entryBytes
+        while (entries.size > maxConversations || bytes > maxBytes) {
+            val eldest = entries.entries.iterator()
+            if (!eldest.hasNext()) break
+            bytes -= eldest.next().value.estimatedBytes()
+            eldest.remove()
+        }
+    }
+
+    @Synchronized
+    fun remove(conversationId: String) {
+        entries.remove(conversationId)?.let { bytes -= it.estimatedBytes() }
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        bytes = 0L
+    }
+
+    @Synchronized
+    internal fun statsForTest(): Pair<Int, Long> = entries.size to bytes
+
+    private fun CachedMessagePage.estimatedBytes(): Long = messages.sumOf { message ->
+        // Approximate UTF-16 storage + object/list overhead; no content hashing or traversal copies.
+        256L + 2L * (
+            message.id.length + message.conversationId.length + message.content.length +
+                message.reasoning.length + (message.error?.length ?: 0) +
+                (message.providerId?.length ?: 0) + (message.modelId?.length ?: 0) +
+                message.attachments.sumOf { it.name.length + it.uri.length + it.mimeType.length + (it.extractedText?.length ?: 0) } +
+                message.toolCalls.sumOf {
+                    it.id.length + it.name.length + it.arguments.length + it.providerCallId.length +
+                        (it.result?.length ?: 0) + (it.error?.length ?: 0)
+                } +
+                (message.providerContent?.json?.length ?: 0) +
+                (message.providerContent?.protocol?.length ?: 0) +
+                (message.providerContent?.citations?.sumOf { it.url.length + it.title.length } ?: 0)
+            )
+    }.coerceAtLeast(128L)
+
+    companion object {
+        const val DEFAULT_MAX_BYTES = 8L * 1024 * 1024
+        const val DEFAULT_MAX_CONVERSATIONS = 8
+    }
+}
+
+/** A compact timeline result. It intentionally contains no original message/model object. */
+data class TimelineMessage(
+    val id: String,
+    val createdAt: Long,
+    val snippet: String
+)
+
+/** Stream only the fields needed for timeline projection; unknown large subtrees are skipped. */
+internal fun readTimelineFields(
+    payload: String,
+    gson: Gson
+): Pair<moye.wear.wraive.model.MessageRole?, String?> {
+    var role: moye.wear.wraive.model.MessageRole? = null
+    var content: String? = null
+    JsonReader(StringReader(payload)).use { reader ->
+        reader.isLenient = true
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "role", "c" -> role = gson.fromJson(reader, moye.wear.wraive.model.MessageRole::class.java)
+                "content", "d" -> content = if (reader.peek() == com.google.gson.stream.JsonToken.NULL) {
+                    reader.nextNull()
+                    null
+                } else {
+                    reader.nextString()
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+    }
+    return role to content
+}
+
+private const val TIMELINE_SNIPPET_LENGTH = 160
 
 private fun ModelConfig.storageId(): String = "$providerId:$id"
 

@@ -40,16 +40,18 @@ internal fun defaultDeepSeekTools(provider: ProviderConfig, modelId: String): Li
 /** Apply after customBody so Quick Ask cannot be switched back to thinking. */
 internal fun JsonObject.applyDeepSeekRequestPolicy(request: CompletionRequest) {
     if (!request.provider.isOfficialDeepSeek()) return
-    val responses = request.provider.protocol == ProviderProtocol.OPENAI_RESPONSES
     if (request.forceDisableReasoning) {
-        // Replace the entire object: a deep merge would retain custom budgets.
+        // Replace rather than merge, so custom budgets cannot survive Quick Ask.
         remove("thinking")
         remove("reasoning")
         remove("reasoning_effort")
         remove("effort")
         objectOrNull("output_config")?.remove("effort")
-        if (responses) add("reasoning", JsonObject().apply { addProperty("effort", "none") })
-        else add("thinking", JsonObject().apply { addProperty("type", "disabled") })
+        if (request.provider.protocol == ProviderProtocol.OPENAI_RESPONSES) {
+            add("reasoning", JsonObject().apply { addProperty("effort", "none") })
+        } else {
+            add("thinking", JsonObject().apply { addProperty("type", "disabled") })
+        }
     }
 
     // Native search works without thinking, but cannot be combined with client

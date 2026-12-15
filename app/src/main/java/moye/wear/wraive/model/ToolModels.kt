@@ -107,6 +107,7 @@ data class AppPreferences(
     val translationTargetLanguages: List<String> = DEFAULT_TRANSLATION_TARGET_LANGUAGES
 ) {
     companion object {
+        const val CLASSICAL_TO_VERNACULAR_TARGET = "文言文→白话文"
         val DEFAULT_TRANSLATION_TARGET_LANGUAGES = listOf("中文", "English", "日语", "俄语", "韩语", "法语")
 
         internal fun normalizedTranslationTargetLanguages(languages: List<String?>?): List<String> =

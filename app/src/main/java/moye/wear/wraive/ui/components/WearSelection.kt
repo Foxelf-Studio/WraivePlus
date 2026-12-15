@@ -36,13 +36,14 @@ fun WearSelectionButton(
     onClick: () -> Unit,
     selected: Boolean,
     secondary: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     RadioButton(
         selected = selected,
         onSelect = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).hapticTap(enabled),
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).hapticTap(enabled),
         label = {
             Text(tr(label), style = MaterialTheme.typography.labelMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)

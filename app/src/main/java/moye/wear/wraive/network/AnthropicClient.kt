@@ -58,7 +58,7 @@ class AnthropicClient(
                 add("tools", anthropicTools(request.toolDefinitions))
             }
             merge(request.provider.customBody + request.assistant.customBody, gson)
-            applyDeepSeekRequestPolicy(request)
+            applyReasoningRequestPolicy(request)
         }
         val httpRequest = requestBuilder(
             request.provider,

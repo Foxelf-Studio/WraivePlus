@@ -2,12 +2,14 @@ package moye.wear.wraive.ui.components
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -18,7 +20,38 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import moye.wear.wraive.network.UpdateInfo
 import moye.wear.wraive.network.UpdateSource
-import moye.wear.wraive.ui.tr
+
+/** Keep every character, but avoid a single oversized item in the transforming watch list. */
+internal fun updateReleaseNoteBlocks(notes: String): List<String> = buildList {
+    var start = 0
+    var end = 0
+    var length = 0
+    while (end < notes.length) {
+        val codePoint = notes.codePointAt(end)
+        end += Character.charCount(codePoint)
+        length++
+        if (codePoint == '\r'.code && end < notes.length && notes[end] == '\n') end++
+        if (codePoint == '\r'.code || codePoint == '\n'.code || length == 80) {
+            add(notes.substring(start, end))
+            start = end
+            length = 0
+        }
+    }
+    if (start < notes.length) add(notes.substring(start))
+}
+
+private fun WearFisheyeScope.releaseNotes(blocks: List<String>) {
+    blocks.forEachIndexed { index, block ->
+        item(key = "release-notes-$index") {
+            Text(
+                text = block,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+            )
+        }
+    }
+}
 
 /**
  * Automatic check landed on a newer build: route the user to the About page,
@@ -38,6 +71,7 @@ fun UpdateNoticeDialog(
     val isVisible = rememberUpdatedState(visible)
     val session = rememberDialogSession(visible, version to notes)
     val (shownVersion, shownNotes) = session.value
+    val noteBlocks = remember(shownNotes) { updateReleaseNoteBlocks(shownNotes) }
     Dialog(
         visible = visible,
         onDismissRequest = onDismiss,
@@ -50,14 +84,7 @@ fun UpdateNoticeDialog(
             edgeButton = { WearBackButton(onDismiss) }
         ) {
             if (shownNotes.isNotBlank()) {
-                item {
-                    Text(
-                        text = shownNotes.lineSequence().take(4).joinToString("\n").take(400),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
+                releaseNotes(noteBlocks)
             }
             item {
                 WearActionButton(
@@ -88,6 +115,7 @@ fun UpdateDownloadDialog(
     val context = LocalContext.current
     val session = rememberDialogSession(visible, info)
     val shownInfo = session.value
+    val noteBlocks = remember(shownInfo.notes) { updateReleaseNoteBlocks(shownInfo.notes) }
     Dialog(
         visible = visible,
         onDismissRequest = onDismiss,
@@ -99,14 +127,7 @@ fun UpdateDownloadDialog(
             edgeButton = { WearBackButton(onDismiss) }
         ) {
             if (shownInfo.notes.isNotBlank()) {
-                item {
-                    Text(
-                        text = shownInfo.notes.lineSequence().take(5).joinToString("\n").take(500),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
+                releaseNotes(noteBlocks)
             }
             UpdateSource.entries.forEach { source ->
                 val release = shownInfo.releaseFor(source)

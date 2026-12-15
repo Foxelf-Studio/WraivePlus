@@ -37,3 +37,11 @@
     public static int getScrollTick();
     public static int getScrollLimit();
 }
+
+# JLatexMath registers TeX macros by class/method names from its bundled XML.
+# No direct call reaches this constructor: R8 otherwise removes it and Release
+# leaves \operatorname (and other new-command macros) as raw source placeholders.
+-keep class org.scilab.forge.jlatexmath.NewCommandMacro {
+    public <init>();
+    public java.lang.String executeMacro(org.scilab.forge.jlatexmath.TeXParser, java.lang.String[]);
+}

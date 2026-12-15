@@ -9,10 +9,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTouchInput
 import androidx.wear.compose.material3.AppScaffold
 import com.google.gson.Gson
 import moye.wear.wraive.data.DraftStore
@@ -260,7 +258,7 @@ class ChatSearchAnchorTest {
     }
 
     @Test
-    fun handledSearchCanJumpToBottomAndResumeFollowingStreamingGrowth() {
+    fun handledSearchKeepsItsReadingPositionDuringStreamingGrowth() {
         val conversation = Conversation(id = "search-jump-bottom", assistantId = "assistant", title = "继续跟随")
         val messages = mutableStateOf((0 until 35).map { index ->
             ChatMessage(
@@ -272,6 +270,7 @@ class ChatSearchAnchorTest {
         })
         val targetId = "stream-3"
         var activeTarget by mutableStateOf<String?>(targetId)
+        var generating by mutableStateOf(true)
         val handled = mutableStateOf<List<String>>(emptyList())
         lateinit var list: LazyListState
         compose.setContent {
@@ -280,7 +279,7 @@ class ChatSearchAnchorTest {
                     list = rememberLazyListState()
                     ChatScreen(
                         conversation = conversation, messages = messages.value, quickPhrases = emptyList(),
-                        generating = true, showReasoning = true, markdownEnabled = false,
+                        generating = generating, showReasoning = true, markdownEnabled = false,
                         autoFocusInput = false, readAttachment = { emptyList() },
                         transcriptionConfig = TranscriptionConfig(), startRecording = {},
                         stopAndTranscribe = { "" }, cancelRecording = {}, onSend = { _, _ -> },
@@ -300,21 +299,16 @@ class ChatSearchAnchorTest {
             assertEquals(listOf(targetId), handled.value)
             assertTrue("Search navigation must leave the list away from bottom", list.canScrollForward)
         }
-        val jumpButton = compose.onNodeWithTag("chat-jump-to-bottom")
-        compose.mainClock.advanceTimeBy(200)
-        compose.waitForIdle()
-        jumpButton.assertIsDisplayed().performTouchInput { click() }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertTrue("Jump-to-bottom must reach the latest content", !list.canScrollForward)
-        }
+        val searchPosition = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
         compose.runOnIdle {
             val latest = messages.value.last()
-            messages.value = messages.value.dropLast(1) + latest.copy(content = latest.content + "\n继续生成。".repeat(80))
+            messages.value = messages.value.dropLast(1) + latest.copy(content = latest.content + "\n继续生成。".repeat(80), updatedAt = latest.updatedAt + 1)
         }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertTrue("After jumping, streaming growth must keep following the bottom", !list.canScrollForward)
+            assertEquals("A handled search result must retain its reading anchor", searchPosition,
+                list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+            assertTrue("Streaming growth remains below the selected search row", list.canScrollForward)
         }
     }
 }

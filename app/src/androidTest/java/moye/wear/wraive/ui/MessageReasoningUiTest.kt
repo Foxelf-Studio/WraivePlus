@@ -1,12 +1,16 @@
 package moye.wear.wraive.ui
 
-import android.os.SystemClock
-import android.util.Log
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -22,11 +26,12 @@ import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
 import moye.wear.wraive.model.TranscriptionConfig
+import moye.wear.wraive.ui.components.MessagePart
+import moye.wear.wraive.ui.components.chatMessageItems
 import moye.wear.wraive.ui.screens.ChatScreen
 import moye.wear.wraive.ui.theme.WraiveTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Rule
 import org.junit.Test
 
@@ -43,20 +48,22 @@ class MessageReasoningUiTest {
         content = "出门前看看天气。", reasoning = "先确认天气，再决定出行安排。"
     ))
     private val showReasoning = mutableStateOf(true)
+    private val list = LazyListState()
 
-    private fun showChat() {
+    private fun showChat(quickAsk: Boolean = false) {
         compose.setContent {
             WraiveTheme(dynamicColor = false, localeTag = "zh") {
                 AppScaffold {
                     ChatScreen(
-                        conversation = Conversation(id = "chat", assistantId = "assistant", title = "出行建议"),
+                        conversation = Conversation(id = "chat", assistantId = "assistant", title = "出行建议", quickAsk = quickAsk),
                         messages = listOf(reply.value), quickPhrases = emptyList(),
                         generating = reply.value.status == MessageStatus.STREAMING,
                         showReasoning = showReasoning.value, markdownEnabled = false,
+                        autoFocusInput = false,
                         readAttachment = { emptyList() }, transcriptionConfig = TranscriptionConfig(),
                         startRecording = {}, stopAndTranscribe = { "" }, cancelRecording = {},
                         onSend = { _, _ -> }, onStop = {}, onMessageActions = {},
-                        draftStore = draftStore
+                        draftStore = draftStore, listState = list
                     )
                 }
             }
@@ -69,12 +76,15 @@ class MessageReasoningUiTest {
         compose.onNodeWithText(reply.value.reasoning).assertDoesNotExist()
         compose.onNodeWithText(reply.value.content, useUnmergedTree = true).performClick()
         compose.onNodeWithText(reply.value.reasoning).assertDoesNotExist()
-        compose.onNodeWithText("思考过程").assertHeightIsAtLeast(48.dp).performClick()
+        header().assertTextContains("已思考").assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已收起"))
+            .performClick()
         compose.onNodeWithText(reply.value.reasoning).assertIsDisplayed()
-        compose.onNodeWithText("思考过程").performClick()
+        header().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已展开"))
+            .performClick()
         compose.onNodeWithText(reply.value.reasoning).assertDoesNotExist()
         compose.runOnIdle { showReasoning.value = false }
-        compose.onNodeWithText("思考过程").assertDoesNotExist()
+        header().assertDoesNotExist()
     }
 
     @Test
@@ -83,37 +93,51 @@ class MessageReasoningUiTest {
             content = "", reasoning = "先确认目的地的天气。\n".repeat(30), status = MessageStatus.STREAMING
         )
         showChat()
-        compose.onNodeWithText("思考中").performClick()
-        compose.onNodeWithText("思考中").assertIsDisplayed()
-        val readingPosition = compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y
+        header().assertTextContains("正在思考").performClick()
+        compose.onNodeWithTag("chat-list").performScrollToIndex(1)
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+        val readingPosition = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
         compose.runOnIdle { reply.value = reply.value.copy(reasoning = reply.value.reasoning + "再安排路线。\n".repeat(20)) }
         compose.waitForIdle()
-        assertEquals(readingPosition, compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y, 1f)
-        compose.onNodeWithContentDescription("回到最新消息").assertIsDisplayed()
-        compose.onNodeWithText("思考中").performClick()
-        compose.onNodeWithText(reply.value.reasoning).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals("Expanding disables automatic following while reading", readingPosition,
+                list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+            assertTrue("The expanded reasoning still has newer content below", list.canScrollForward)
+        }
+        header().performClick()
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertExists()
     }
 
     @Test
-    fun longReasoningCanExpandAndKeepStreaming() {
+    fun longReasoningStreamsInOneFullItemWithoutReplacingThePreviewWithAPlaceholder() {
         reply.value = reply.value.copy(
             content = "", reasoning = "先核对已有信息，再逐步分析每一种可能的情况。\n".repeat(1_500),
             status = MessageStatus.STREAMING
         )
         showChat()
-        val expandStarted = SystemClock.elapsedRealtimeNanos()
-        compose.onNodeWithText("思考中").performClick()
-        compose.waitForIdle()
-        val expandMs = (SystemClock.elapsedRealtimeNanos() - expandStarted) / 1_000_000
-        val streamStarted = SystemClock.elapsedRealtimeNanos()
+        assertTrue("Exercise the asynchronous preparation threshold", reply.value.reasoning.length >= 8_000)
+        val initialHeight = compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.height
+        val bottom = compose.onNodeWithTag("chat-bottom").fetchSemanticsNode().boundsInRoot.top
         repeat(10) {
-            compose.runOnIdle { reply.value = reply.value.copy(reasoning = reply.value.reasoning + "继续核对。") }
+            compose.runOnIdle { reply.value = reply.value.copy(reasoning = reply.value.reasoning + "\n继续核对第 $it 行。") }
             compose.waitForIdle()
+            compose.onNodeWithTag("chat-preparing-body").assertDoesNotExist()
+            compose.onNodeWithTag("chat-preparing-bottom").assertDoesNotExist()
+            compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assert(hasAnyAncestor(hasTestTag("message-reply")))
+            assertEquals("New lines must keep the capped preview height stable", initialHeight,
+                compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true)
+                    .fetchSemanticsNode().boundsInRoot.height, 1f)
+            assertEquals("Automatic preview must retain bottom following", bottom,
+                compose.onNodeWithTag("chat-bottom").fetchSemanticsNode().boundsInRoot.top, 1f)
+            compose.runOnIdle {
+                assertEquals("Title, the existing FULL bubble, and bottom are the only list items", 3,
+                    list.layoutInfo.totalItemsCount)
+                assertTrue("The automatic preview must not disable bottom following", !list.canScrollForward)
+            }
         }
-        val streamMs = (SystemClock.elapsedRealtimeNanos() - streamStarted) / 1_000_000
-        Log.i("WraiveReasoningPerf", "expand_ms=$expandMs ten_updates_ms=$streamMs")
-        compose.onNodeWithText("思考中").assertIsDisplayed().performClick()
-        compose.onNodeWithText(reply.value.reasoning).assertDoesNotExist()
     }
 
     @Test
@@ -122,9 +146,19 @@ class MessageReasoningUiTest {
             content = "", reasoning = "先核对信息。\n".repeat(1_500) + "思考末尾标记", status = MessageStatus.STREAMING
         )
         showChat()
-        compose.onNodeWithText("思考中").performClick()
+        header().performClick()
+        compose.onNodeWithTag("chat-list").performScrollToIndex(1)
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+        val chunks = chatMessageItems(listOf(reply.value), listOf("reply"), true, markdownEnabled = false)
+        assertEquals(MessagePart.HEADER, chunks.first().part)
+        assertEquals(MessagePart.FOOTER, chunks.last().part)
+        assertTrue("Full reasoning must remain split into outer list items", chunks.count { it.part == MessagePart.REASONING } > 10)
+        compose.runOnIdle { assertEquals(chunks.size + 2, list.layoutInfo.totalItemsCount) }
+        val firstChunk = chunks.first { it.part == MessagePart.REASONING }
+        compose.onNodeWithTag("chat-list").performScrollToIndex(2)
+        compose.onNodeWithTag("message-${firstChunk.key}", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("思考末尾标记", substring = true).assertDoesNotExist()
-        compose.onNodeWithContentDescription("回到最新消息").performClick()
+        compose.onNodeWithTag("chat-jump-to-bottom").performClick()
         compose.onNodeWithText("思考末尾标记", substring = true).assertIsDisplayed()
         compose.runOnIdle { reply.value = reply.value.copy(reasoning = reply.value.reasoning + "\n继续分析。".repeat(100)) }
         compose.onNodeWithTag("chat-bottom").assertIsDisplayed()
@@ -141,6 +175,9 @@ class MessageReasoningUiTest {
         val after = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
             .config[SemanticsProperties.VerticalScrollAxisRange].value()
         assertTrue("The crown must scroll the expanded reasoning toward older content", after < before)
+        compose.onNodeWithTag("chat-list").performScrollToIndex(1)
+        header().performClick()
+        compose.runOnIdle { assertEquals("Collapsing restores one FULL item", 3, list.layoutInfo.totalItemsCount) }
     }
 
     @Test
@@ -149,19 +186,78 @@ class MessageReasoningUiTest {
         showChat()
         compose.onNodeWithText("等待回复").assertIsDisplayed()
         compose.runOnIdle { reply.value = reply.value.copy(reasoning = "先了解天气。") }
-        compose.onNodeWithText("思考中").assertIsDisplayed()
+        header().assertTextContains("正在思考")
+        compose.onNodeWithText("思考中").assertDoesNotExist()
         compose.onNodeWithText("等待回复").assertDoesNotExist()
         compose.runOnIdle { reply.value = reply.value.copy(content = "带一把伞。") }
         compose.onNodeWithText("回复中").assertIsDisplayed()
-        compose.onNodeWithText("思考中").assertDoesNotExist()
-        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.FAILED, error = "连接中断") }
+        header().assertTextContains("已思考")
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.COMPLETE, updatedAt = reply.value.updatedAt + 1) }
+        compose.onNodeWithText("回复中").assertDoesNotExist()
+        compose.onNodeWithText("带一把伞。").assertIsDisplayed()
+        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.FAILED, error = "连接中断", updatedAt = reply.value.updatedAt + 1) }
         compose.onNodeWithText("回复失败").assertIsDisplayed()
         compose.onNodeWithText("连接中断").assertIsDisplayed()
-        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.CANCELLED, error = null) }
+        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.CANCELLED, error = null, updatedAt = reply.value.updatedAt + 1) }
         compose.onNodeWithText("已停止").assertIsDisplayed()
-        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.COMPLETE) }
+        compose.runOnIdle { reply.value = reply.value.copy(status = MessageStatus.COMPLETE, updatedAt = reply.value.updatedAt + 1) }
         compose.onNodeWithTag("chat-list").performScrollToIndex(1)
         compose.onNodeWithText("已停止").assertDoesNotExist()
         compose.onNodeWithText(reply.value.content).assertIsDisplayed()
     }
+
+    @Test
+    fun firstBodyDeltaImmediatelyCollapsesThePreviewAndRetainsTheDuration() {
+        reply.value = reply.value.copy(content = "", reasoning = "", reasoningMs = 0,
+            status = MessageStatus.STREAMING)
+        showChat()
+        compose.runOnIdle { reply.value = reply.value.copy(reasoning = "先查天候，再排路线。\n") }
+        header().assertTextContains("正在思考")
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { reply.value = reply.value.copy(content = "建议带伞。", reasoningMs = 63_000) }
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+        header().assertTextContains("已思考 1 分 3 秒").performClick()
+        compose.onNodeWithText(reply.value.reasoning.trimEnd()).assertIsDisplayed()
+        header().performClick()
+        compose.onNodeWithText(reply.value.reasoning.trimEnd()).assertDoesNotExist()
+    }
+
+    @Test
+    fun disablingReasoningHidesBothTheHeaderAndAutomaticWindow() {
+        reply.value = reply.value.copy(content = "", reasoning = "分析过程\n".repeat(20), status = MessageStatus.STREAMING)
+        showChat()
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { showReasoning.value = false }
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+        header().assertDoesNotExist()
+    }
+
+    @Test
+    fun quickAskExplicitlyNeverShowsAutomaticReasoningPreview() {
+        reply.value = reply.value.copy(content = "", reasoning = "快速问答忽略该思考字段。", status = MessageStatus.STREAMING)
+        showChat(quickAsk = true)
+        compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+        header().assertDoesNotExist()
+    }
+
+    @Test
+    fun terminalStatusesImmediatelyCollapseThePreviewEvenWithoutBodyText() {
+        reply.value = reply.value.copy(content = "", reasoning = "思考内容。", status = MessageStatus.STREAMING)
+        showChat()
+        listOf(MessageStatus.COMPLETE, MessageStatus.FAILED, MessageStatus.CANCELLED).forEach { status ->
+            compose.runOnIdle {
+                reply.value = reply.value.copy(status = MessageStatus.STREAMING, reasoningMs = 0, updatedAt = reply.value.updatedAt + 1)
+            }
+            compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertExists()
+            compose.runOnIdle {
+                reply.value = reply.value.copy(status = status, reasoningMs = 61_000L, updatedAt = reply.value.updatedAt + 1)
+            }
+            compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
+            header().assertTextContains("已思考 1 分 1 秒")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已收起"))
+        }
+    }
+
+    private fun header() = compose.onNodeWithTag("reasoning-header-reply")
 }

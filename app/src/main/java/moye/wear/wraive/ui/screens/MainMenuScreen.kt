@@ -4,10 +4,8 @@ import moye.wear.wraive.network.BalanceState
 import moye.wear.wraive.ui.components.BalanceCard
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Translate
@@ -26,9 +24,7 @@ import moye.wear.wraive.ui.components.WearSectionHeader
 
 @Composable
 fun MainMenuScreen(
-    onNewConversation: (Boolean) -> Unit,
-    onQuickAsk: () -> Unit,
-    newConversationHint: String?,
+    onNewTemporaryConversation: () -> Unit = {},
     onOpenArchive: () -> Unit,
     onOpenAssistants: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -53,22 +49,9 @@ fun MainMenuScreen(
                 )
             }
         }
-        item(key = "new-conversation") {
-            WearActionButton("新对话", { onNewConversation(false) },
-                icon = Icons.Default.Add, primary = true,
-                secondary = newConversationHint)
-        }
         item(key = "temporary-conversation") {
-            WearActionButton("临时对话", { onNewConversation(true) },
+            WearActionButton("临时对话", onNewTemporaryConversation,
                 icon = Icons.Default.VisibilityOff, secondary = "关闭后不写入历史记录")
-        }
-        item(key = "quick-ask") {
-            WearActionButton(
-                "快速问答模式",
-                onQuickAsk,
-                icon = Icons.Default.Bolt,
-                secondary = "新建对话并关闭模型思考"
-            )
         }
         item(key = "assistants") {
             WearActionButton("管理助手", onOpenAssistants, icon = Icons.Default.AutoAwesome)

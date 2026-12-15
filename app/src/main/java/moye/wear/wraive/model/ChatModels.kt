@@ -99,6 +99,8 @@ data class ChatMessage(
     val createdAt: Long = System.currentTimeMillis(),
     @SerializedName(value = "updatedAt", alternate = ["n"])
     val updatedAt: Long = createdAt,
+    @SerializedName(value = "reasoningMs", alternate = ["o"])
+    val reasoningMs: Long = 0,
     @SerializedName("providerContent")
     val providerContent: ProviderMessageContent? = null
 )
@@ -135,9 +137,11 @@ data class Conversation(
     val summary: String = "",
     @SerializedName(value = "lastMessagePreview", alternate = ["j"])
     val lastMessagePreview: String = "",
-    /** Quick-answer chats always disable the assistant's reasoning mode. */
+    /** Legacy one-shot quick-answer flag; null reasoningOverride inherits the assistant. */
     @SerializedName(value = "quickAsk", alternate = ["k"])
-    val quickAsk: Boolean = false
+    val quickAsk: Boolean = false,
+    @SerializedName("reasoningOverride")
+    val reasoningOverride: Boolean? = null
 )
 
 sealed interface StreamEvent {

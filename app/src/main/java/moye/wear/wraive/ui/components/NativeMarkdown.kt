@@ -17,7 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -28,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +51,8 @@ import io.noties.markwon.html.HtmlPlugin
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.image.AsyncDrawableScheduler
 import moye.wear.wraive.ui.theme.linkColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val fencedSegmentRegex = Regex("```([^\\n`]*)\\n([\\s\\S]*?)(?:```|$)")
 private val codeLiteralRegex = Regex("\\b(?:true|false|null|nil|None|[0-9]+(?:\\.[0-9]+)?)\\b")
@@ -56,28 +64,44 @@ private val codeCommentRegex = Regex("(?m)//.*$|/\\*[\\s\\S]*?\\*/|(?m)^\\s*#.*$
 
 @Composable
 internal fun MarkdownMessageText(text: String, color: Color) {
-    val segments = remember(text) { splitFencedSegments(text) }
+    val preparedState = rememberPreparedMarkdown(text)
+    val prepared = preparedState.prepared
+    if (prepared == null) {
+        Text("…", color = color, maxLines = 1, overflow = TextOverflow.Clip)
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        segments.forEach { segment ->
-            when (segment.kind) {
-                MarkdownSegmentKind.MARKDOWN -> MarkdownBlockText(segment.content, color)
-                MarkdownSegmentKind.CODE -> CodeCard(segment.content, segment.language)
-                MarkdownSegmentKind.MERMAID -> MermaidCard(segment.content)
+        prepared.segments.forEach { segment ->
+            when (segment.segment.kind) {
+                MarkdownSegmentKind.MARKDOWN -> PreparedMarkdownBlockText(segment.blocks, color, preparedState.committedSource == text)
+                MarkdownSegmentKind.CODE -> CodeCard(segment.segment.content, segment.segment.language)
+                MarkdownSegmentKind.MERMAID -> MermaidCard(segment.segment.content)
             }
         }
     }
 }
 
 @Composable
-private fun MarkdownBlockText(markdown: String, color: Color) {
-    val blocks = remember(markdown) { splitTableBlocks(markdown) }
+private fun PreparedMarkdownBlockText(blocks: List<PreparedMarkdownBlock>, color: Color, committed: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        blocks.forEach { block ->
-            when (block) {
+        blocks.forEach { prepared ->
+            when (val block = prepared.block) {
                 is MarkdownBlock.Text -> if (block.markdown.isNotBlank()) {
-                    NativeMarkdownText(block.markdown, color)
+                    NativeMarkdownTextPrepared(
+                        markdown = block.markdown.takeIf { committed }.orEmpty(),
+                        normalized = prepared.normalized.orEmpty(),
+                        needsLatex = prepared.needsLatex,
+                        color = color
+                    )
                 }
-                is MarkdownBlock.Table -> MarkdownTable(block.table)
+                is MarkdownBlock.Table -> {
+                    val pages = paginateLargeTable(block.table)
+                    if (pages.size > 1) {
+                        pages.forEach { page ->
+                            MarkdownTable(page.table, page.columnWidthsDp, page.first, page.last)
+                        }
+                    } else MarkdownTable(block.table)
+                }
             }
         }
     }
@@ -92,6 +116,41 @@ internal fun NativeMarkdownText(
     textAlign: TextAlign = TextAlign.Start,
     inlineOnly: Boolean = false
 ) {
+    val preparedState = rememberPreparedInlineMarkdown(markdown, inlineOnly)
+    val prepared = preparedState.prepared
+    if (prepared == null) {
+        Text(
+            text = "…",
+            modifier = modifier.fillMaxWidth(),
+            color = color,
+            style = style,
+            textAlign = textAlign,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
+        )
+        return
+    }
+    NativeMarkdownTextPrepared(
+        markdown = markdown.takeIf { preparedState.committedSource == markdown }.orEmpty(),
+        normalized = prepared.normalized,
+        needsLatex = prepared.needsLatex,
+        color = color,
+        modifier = modifier,
+        style = style,
+        textAlign = textAlign
+    )
+}
+
+@Composable
+private fun NativeMarkdownTextPrepared(
+    markdown: String,
+    normalized: String,
+    needsLatex: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    textAlign: TextAlign = TextAlign.Start
+) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val textSize = style.fontSize
@@ -103,10 +162,6 @@ internal fun NativeMarkdownText(
     val densityDpi = LocalConfiguration.current.densityDpi
     val latexScale = if (densityDpi <= 320) 1.2f else 1.08f
     val latexSizePx = textSizePx * latexScale
-    val normalized = remember(markdown, inlineOnly) {
-        normalizeLatexDelimiters(markdown.trim(), inlineOnly)
-    }
-    val needsLatex = remember(normalized) { containsLatex(normalized) }
     val formulaPadding = if (needsLatex) with(density) { 1.dp.roundToPx() } else 0
     val markwon = remember(latexSizePx, textColor, needsLatex) {
         cachedNativeMarkwon(context, latexSizePx, textColor, needsLatex)
@@ -114,6 +169,7 @@ internal fun NativeMarkdownText(
     val cacheable = remember(markdown) {
         !markdown.contains("![") && !markdown.contains("<img", ignoreCase = true)
     }
+    var previewFormula by remember { mutableStateOf<FormulaPreview?>(null) }
     AndroidView(
         factory = { viewContext ->
             MarkdownTextView(viewContext).apply {
@@ -126,6 +182,9 @@ internal fun NativeMarkdownText(
             }
         },
         update = { textView ->
+            textView.onFormulaClick = { source ->
+                previewFormula = FormulaPreview(source, latexSizePx, textColor)
+            }
             textView.setTextColor(textColor)
             textView.setLinkTextColor(linkColor)
             textView.includeFontPadding = needsLatex
@@ -147,15 +206,19 @@ internal fun NativeMarkdownText(
             }
         },
         onReset = null,
-        onRelease = { AsyncDrawableScheduler.unschedule(it) },
+        onRelease = {
+            it.onFormulaClick = null
+            AsyncDrawableScheduler.unschedule(it)
+        },
         modifier = modifier.fillMaxWidth()
     )
+    previewFormula?.let { formula -> FormulaViewer(formula) { previewFormula = null } }
 }
 
 // JLatexMath 0.2 mutates process-wide macro/font tables while parsing. Use one
 // process-wide worker: the plugin's default is a cached pool per renderer, and a
 // parser exception leaves Markwon's raw-TeX placeholder on screen.
-private val latexRenderExecutor by lazy {
+internal val latexRenderExecutor by lazy {
     java.util.concurrent.Executors.newSingleThreadExecutor { task ->
         Thread(task, "Wraive-LaTeX").apply { isDaemon = true }
     }
@@ -245,9 +308,9 @@ private fun CodeCard(source: String, language: String) {
     val literalColor = MaterialTheme.colorScheme.secondary
     val commentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     val numberColor = MaterialTheme.colorScheme.primary
-    val highlighted = remember(source, keywordColor, literalColor, commentColor, numberColor) {
-        highlightCode(source, keywordColor, literalColor, commentColor, numberColor)
-    }
+    val highlighted = rememberHighlightedCode(
+        source, keywordColor, literalColor, commentColor, numberColor
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -265,7 +328,7 @@ private fun CodeCard(source: String, language: String) {
             )
         }
         Text(
-            text = highlighted,
+            text = highlighted ?: AnnotatedString(source),
             color = MaterialTheme.colorScheme.onSurface,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodySmall,
@@ -273,6 +336,48 @@ private fun CodeCard(source: String, language: String) {
         )
     }
 }
+
+@Composable
+private fun rememberHighlightedCode(
+    source: String,
+    keywordColor: Color,
+    literalColor: Color,
+    commentColor: Color,
+    numberColor: Color
+): AnnotatedString? {
+    if (!requiresBackgroundMarkdownPreparation(source.length)) {
+        return remember(source, keywordColor, literalColor, commentColor, numberColor) {
+            highlightCode(source, keywordColor, literalColor, commentColor, numberColor)
+        }
+    }
+    val result = produceState<HighlightedCode?>(
+        null, source, keywordColor, literalColor, commentColor, numberColor
+    ) {
+        value = withContext(Dispatchers.Default) {
+            HighlightedCode(
+                source,
+                keywordColor,
+                literalColor,
+                commentColor,
+                numberColor,
+                highlightCode(source, keywordColor, literalColor, commentColor, numberColor)
+            )
+        }
+    }.value
+    return result?.takeIf {
+        it.source == source && it.keywordColor == keywordColor && it.literalColor == literalColor &&
+            it.commentColor == commentColor && it.numberColor == numberColor
+    }?.annotated
+}
+
+private data class HighlightedCode(
+    val source: String,
+    val keywordColor: Color,
+    val literalColor: Color,
+    val commentColor: Color,
+    val numberColor: Color,
+    val annotated: AnnotatedString
+)
 
 @Composable
 private fun MermaidCard(source: String) {
@@ -301,15 +406,15 @@ private fun MermaidCard(source: String) {
     }
 }
 
-private data class MarkdownSegment(
+internal data class MarkdownSegment(
     val content: String,
     val kind: MarkdownSegmentKind,
     val language: String = ""
 )
 
-private enum class MarkdownSegmentKind { MARKDOWN, CODE, MERMAID }
+internal enum class MarkdownSegmentKind { MARKDOWN, CODE, MERMAID }
 
-private fun splitFencedSegments(text: String): List<MarkdownSegment> {
+internal fun splitFencedSegments(text: String): List<MarkdownSegment> {
     val result = mutableListOf<MarkdownSegment>()
     var cursor = 0
     fencedSegmentRegex.findAll(text).forEach { match ->
@@ -335,7 +440,7 @@ private fun splitFencedSegments(text: String): List<MarkdownSegment> {
     return result.filter { it.content.isNotBlank() }
 }
 
-private fun highlightCode(
+internal fun highlightCode(
     source: String,
     keywordColor: Color,
     literalColor: Color,
@@ -357,4 +462,43 @@ private fun highlightCode(
     add(codeStringRegex, literalColor)
     add(codeCommentRegex, commentColor)
     return builder.toAnnotatedString()
+}
+
+private data class PreparedSource(val source: String, val prepared: PreparedMarkdown)
+private data class PreparedInlineSource(val source: String, val inlineOnly: Boolean, val prepared: PreparedInlineMarkdown)
+private data class PreparedMarkdownState(val prepared: PreparedMarkdown?, val committedSource: String)
+private data class PreparedInlineState(val prepared: PreparedInlineMarkdown?, val committedSource: String)
+
+@Composable
+private fun rememberPreparedMarkdown(source: String): PreparedMarkdownState {
+    if (!requiresBackgroundMarkdownPreparation(source.length)) {
+        return remember(source) { PreparedMarkdownState(cachedPreparedMarkdown(source), source) }
+    }
+    val cached = remember(source) { findCachedPreparedMarkdown(source) }
+    val result = produceState(cached?.let { PreparedSource(source, it) }, source) {
+        value = PreparedSource(source, withContext(Dispatchers.Default) {
+            cachedPreparedMarkdown(source)
+        })
+    }.value
+    return if (result == null) PreparedMarkdownState(null, "") else PreparedMarkdownState(
+        result.prepared,
+        if (result.source == source) source else result.source
+    )
+}
+
+@Composable
+private fun rememberPreparedInlineMarkdown(source: String, inlineOnly: Boolean): PreparedInlineState {
+    if (!requiresBackgroundMarkdownPreparation(source.length)) {
+        return remember(source, inlineOnly) { PreparedInlineState(cachedPreparedInlineMarkdown(source, inlineOnly), source) }
+    }
+    val cached = remember(source, inlineOnly) { findCachedPreparedInlineMarkdown(source, inlineOnly) }
+    val result = produceState(cached?.let { PreparedInlineSource(source, inlineOnly, it) }, source, inlineOnly) {
+        value = PreparedInlineSource(source, inlineOnly, withContext(Dispatchers.Default) {
+            cachedPreparedInlineMarkdown(source, inlineOnly)
+        })
+    }.value
+    return if (result == null) PreparedInlineState(null, "") else PreparedInlineState(
+        result.prepared,
+        if (result.source == source && result.inlineOnly == inlineOnly) source else result.source
+    )
 }

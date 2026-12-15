@@ -14,8 +14,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,8 +28,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -55,13 +53,12 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
-import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.IconButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
@@ -89,7 +86,7 @@ internal fun chatTimelineIndex(items: List<ChatMessageItem>, id: String, hasOlde
 }
 
 internal fun chatTimelineRounds(messages: List<ChatMessage>): List<ChatMessage> =
-    messages.asReversed().filter { it.role == MessageRole.USER }
+    messages.filter { it.role == MessageRole.USER }.sortedBy { it.createdAt }
 
 /** Observe the actual track bounds without taking scroll drags away from the chat list. */
 internal fun Modifier.chatTimelineGesture(
@@ -173,7 +170,6 @@ internal fun ChatTimelineOverlay(
         exit = fadeOut(tween(exitMs))
     ) {
         val title = timelineText("会话时间轴", "Conversation timeline")
-        val close = timelineText("关闭", "Close")
         val onClose by rememberUpdatedState(onDismiss)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(
@@ -195,137 +191,143 @@ internal fun ChatTimelineOverlay(
                         }
                     }
             )
-            Column(
-                Modifier.widthIn(max = 410.dp).fillMaxWidth(0.86f)
-                    .heightIn(max = 460.dp).fillMaxHeight(0.80f)
-                    .animateEnterExit(
-                        enter = scaleIn(tween(enterMs), initialScale = if (reduceMotion) 1f else 0.94f),
-                        exit = scaleOut(tween(exitMs), targetScale = if (reduceMotion) 1f else 0.94f)
-                    )
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .pointerInput(Unit) {
-                        // Shield blank parts of the panel from the backdrop without consuming row gestures.
-                        awaitPointerEventScope { while (true) awaitPointerEvent() }
-                    }
-                    .testTag("chat-timeline")
-                    .semantics { paneTitle = title }
-                    .hierarchicalFocusGroup(active = visibility.targetState)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val roundScreen = LocalConfiguration.current.isScreenRound
+                // A centered square contained within 68% of the smaller viewport
+                // dimension keeps even its corners inside a round display's circle.
+                val panelModifier = if (roundScreen) {
+                    val safePanelSize = minOf(maxWidth, maxHeight) * 0.68f
+                    Modifier.widthIn(max = safePanelSize).fillMaxWidth()
+                        .heightIn(max = safePanelSize).fillMaxHeight()
+                } else {
+                    Modifier.widthIn(max = 410.dp).fillMaxWidth(0.86f)
+                        .heightIn(max = 460.dp).fillMaxHeight(0.80f)
+                }
+                Column(
+                    panelModifier
+                        .animateEnterExit(
+                            enter = scaleIn(tween(enterMs), initialScale = if (reduceMotion) 1f else 0.94f),
+                            exit = scaleOut(tween(exitMs), targetScale = if (reduceMotion) 1f else 0.94f)
+                        )
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .pointerInput(Unit) {
+                            // Shield blank parts of the panel from the backdrop without consuming row gestures.
+                            awaitPointerEventScope { while (true) awaitPointerEvent() }
+                        }
+                        .testTag("chat-timeline")
+                        .semantics { paneTitle = title }
+                        .hierarchicalFocusGroup(active = visibility.targetState)
                 ) {
                     Text(
                         title,
-                        Modifier.weight(1f).semantics { heading() },
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+                            .semantics { heading() }.testTag("chat-timeline-title"),
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = close, Modifier.size(18.dp))
+                    val rounds = remember(messages) { chatTimelineRounds(messages) }
+                    val locale = timelineLocale()
+                    val timestamp = remember(locale) {
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale)
                     }
-                }
-                val rounds = remember(messages) { chatTimelineRounds(messages) }
-                val locale = timelineLocale()
-                val timestamp = remember(locale) {
-                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale)
-                }
-                val dateHeader = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
-                val timelineEntries = remember(rounds, dateHeader) {
-                    buildList {
-                        var lastDate: String? = null
-                        rounds.forEach { message ->
-                            val date = dateHeader.format(Date(message.createdAt))
-                            if (date != lastDate) {
-                                add(ChatTimelineEntry.Date(date))
-                                lastDate = date
-                            }
-                            add(ChatTimelineEntry.Round(message))
-                        }
-                    }
-                }
-                val listState = rememberLazyListState()
-                val focusRequester = remember { FocusRequester() }
-                // Re-enable the action after the next page arrives, without reacting to streamed replies.
-                var loadRequested by remember(messages.firstOrNull()?.id, hasOlderMessages) { mutableStateOf(false) }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp)
-                        .requestFocusOnHierarchyActive()
-                        .rotaryScrollable(rememberChatRotaryScrollableBehavior(listState), focusRequester)
-                        .testTag("chat-timeline-list"),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp)
-                ) {
-                    if (loading) {
-                        item(key = "timeline-loading") {
-                            Text(timelineText("正在加载…", "Loading…"), Modifier.padding(8.dp),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (loadError) {
-                        item(key = "timeline-retry") {
-                            TimelineRow(
-                                title = timelineText("加载失败，点击重试", "Loading failed. Retry"),
-                                enabled = visibility.targetState,
-                                modifier = Modifier.testTag("chat-timeline-retry"),
-                                onClick = onRetry
-                            )
-                        }
-                    }
-                    if (rounds.isEmpty() && !loading) {
-                        item(key = "empty") {
-                            Text(
-                                timelineText("暂无已加载的提问", "No loaded prompts"),
-                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                    items(timelineEntries, key = { it.key }) { entry ->
-                        when (entry) {
-                            is ChatTimelineEntry.Date -> Text(
-                                entry.label,
-                                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                                    .semantics { heading() }
-                                    .testTag("chat-timeline-date"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            is ChatTimelineEntry.Round -> {
-                                val message = entry.message
-                                val snippet = timelineSnippet(message).ifBlank {
-                                    timelineText("空白提问", "Empty prompt")
+                    val dateHeader = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
+                    val timelineEntries = remember(rounds, dateHeader) {
+                        buildList {
+                            var lastDate: String? = null
+                            rounds.forEach { message ->
+                                val date = dateHeader.format(Date(message.createdAt))
+                                if (date != lastDate) {
+                                    add(ChatTimelineEntry.Date(date))
+                                    lastDate = date
                                 }
+                                add(ChatTimelineEntry.Round(message))
+                            }
+                        }
+                    }
+                    val listState = rememberLazyListState()
+                    val focusRequester = remember { FocusRequester() }
+                    // Re-enable the action after the next page arrives, without reacting to streamed replies.
+                    var loadRequested by remember(messages.firstOrNull()?.id, hasOlderMessages) { mutableStateOf(false) }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp)
+                            .requestFocusOnHierarchyActive()
+                            .rotaryScrollable(rememberChatRotaryScrollableBehavior(listState), focusRequester)
+                            .testTag("chat-timeline-list"),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp)
+                    ) {
+                        if (hasOlderMessages) {
+                            item(key = "load-older") {
+                                val isLoading = loadRequested
                                 TimelineRow(
-                                    title = snippet,
-                                    timestamp = remember(message.createdAt, timestamp) {
-                                        timestamp.format(Date(message.createdAt))
-                                    },
-                                    enabled = visibility.targetState,
-                                    modifier = Modifier.testTag("chat-timeline-round-${message.id}"),
-                                    onClick = { onSelect(message.id) }
+                                    title = if (isLoading) timelineText("正在加载…", "Loading…")
+                                    else timelineText("加载更早消息", "Load older messages"),
+                                    enabled = visibility.targetState && !isLoading,
+                                    modifier = Modifier.testTag("chat-timeline-load-older"),
+                                    onClick = {
+                                        loadRequested = true
+                                        onLoadOlderMessages()
+                                    }
                                 )
                             }
                         }
-                    }
-                    if (hasOlderMessages) {
-                        item(key = "load-older") {
-                            val loading = loadRequested
-                            TimelineRow(
-                                title = if (loading) timelineText("正在加载…", "Loading…")
-                                else timelineText("加载更早消息", "Load older messages"),
-                                enabled = visibility.targetState && !loading,
-                                modifier = Modifier.testTag("chat-timeline-load-older"),
-                                onClick = {
-                                    loadRequested = true
-                                    onLoadOlderMessages()
+                        if (loading) {
+                            item(key = "timeline-loading") {
+                                Text(timelineText("正在加载…", "Loading…"), Modifier.padding(8.dp),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (loadError) {
+                            item(key = "timeline-retry") {
+                                TimelineRow(
+                                    title = timelineText("加载失败，点击重试", "Loading failed. Retry"),
+                                    enabled = visibility.targetState,
+                                    modifier = Modifier.testTag("chat-timeline-retry"),
+                                    onClick = onRetry
+                                )
+                            }
+                        }
+                        if (rounds.isEmpty() && !loading) {
+                            item(key = "empty") {
+                                Text(
+                                    timelineText("暂无已加载的提问", "No loaded prompts"),
+                                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        items(timelineEntries, key = { it.key }) { entry ->
+                            when (entry) {
+                                is ChatTimelineEntry.Date -> Text(
+                                    entry.label,
+                                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .semantics { heading() }
+                                        .testTag("chat-timeline-date"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                is ChatTimelineEntry.Round -> {
+                                    val message = entry.message
+                                    val snippet = timelineSnippet(message).ifBlank {
+                                        timelineText("空白提问", "Empty prompt")
+                                    }
+                                    TimelineRow(
+                                        title = snippet,
+                                        timestamp = remember(message.createdAt, timestamp) {
+                                            timestamp.format(Date(message.createdAt))
+                                        },
+                                        enabled = visibility.targetState,
+                                        modifier = Modifier.testTag("chat-timeline-round-${message.id}"),
+                                        onClick = { onSelect(message.id) }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }

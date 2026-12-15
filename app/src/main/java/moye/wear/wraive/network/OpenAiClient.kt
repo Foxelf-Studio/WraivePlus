@@ -77,7 +77,7 @@ class OpenAiClient(
             })
             add("stream_options", JsonObject().apply { addProperty("include_usage", true) })
             merge(request.provider.customBody + request.assistant.customBody, gson)
-            applyDeepSeekRequestPolicy(request)
+            applyReasoningRequestPolicy(request)
         }
         val httpRequest = requestBuilder(
             request.provider,
@@ -138,7 +138,7 @@ class OpenAiClient(
                 }
             })
             merge(request.provider.customBody + request.assistant.customBody, gson)
-            applyDeepSeekRequestPolicy(request)
+            applyReasoningRequestPolicy(request)
         }
         val httpRequest = requestBuilder(
             request.provider,

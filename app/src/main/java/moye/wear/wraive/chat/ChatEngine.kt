@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import moye.wear.wraive.data.AppRepository
 import moye.wear.wraive.data.PreferencesStore
 import moye.wear.wraive.model.AssistantProfile
@@ -39,6 +41,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import com.google.gson.JsonParser
 import android.net.Uri
+import android.os.SystemClock
 import java.io.File
 
 class ChatEngine(
@@ -51,6 +54,7 @@ class ChatEngine(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val modeWriteLock = Mutex()
     private val _activeMessages = MutableStateFlow<Map<String, ChatMessage>>(emptyMap())
     private val _temporaryMessages = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     private val _generatingConversationIds = MutableStateFlow<Set<String>>(emptySet())
@@ -90,6 +94,29 @@ class ChatEngine(
         repository.upsertConversation(conversation)
         if (temporary) _temporaryMessages.value += conversation.id to emptyList()
         return conversation
+    }
+
+    /** Persist an in-chat reasoning override without changing legacy quickAsk records. */
+    suspend fun setReasoningOverride(conversation: Conversation, enabled: Boolean): Conversation = modeWriteLock.withLock {
+        val latest = repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation
+        val updated = latest.copy(
+            quickAsk = false,
+            reasoningOverride = enabled
+        )
+        if (!conversation.temporary) {
+            repository.upsertConversation(updated)
+        }
+        updated
+    }
+
+    fun send(
+        conversation: Conversation,
+        text: String,
+        attachments: List<Attachment>,
+        reasoningEnabled: Boolean
+    ): Job {
+        val snapshot = conversation.copy(quickAsk = false, reasoningOverride = reasoningEnabled)
+        return send(snapshot, text, attachments)
     }
 
     fun send(
@@ -228,11 +255,12 @@ class ChatEngine(
             val configuredAssistant = repository.assistants.value.firstOrNull {
                 it.id == originalConversation.assistantId
             } ?: error("助手不存在")
-            val assistant = if (originalConversation.quickAsk) {
-                configuredAssistant.copy(reasoningEnabled = false)
-            } else {
-                configuredAssistant
+            val reasoningEnabled = when {
+                originalConversation.quickAsk -> false
+                originalConversation.reasoningOverride != null -> originalConversation.reasoningOverride
+                else -> configuredAssistant.reasoningEnabled
             }
+            val assistant = configuredAssistant.copy(reasoningEnabled = reasoningEnabled)
             val modelRef = assistant.model ?: error("请先为助手选择模型")
             val provider = repository.providers.value.firstOrNull {
                 it.id == modelRef.providerId && it.enabled
@@ -291,6 +319,8 @@ class ChatEngine(
                 val createdAt = maxOf(System.currentTimeMillis(), (history.lastOrNull()?.createdAt ?: 0) + 1)
                 var content = ""
                 var reasoning = ""
+                var reasoningStartedAt = 0L
+                var reasoningEndedAt = 0L
                 var providerContent: ProviderMessageContent? = null
                 var usage = TokenUsage()
                 val calls = linkedMapOf<String, ToolCall>()
@@ -300,6 +330,11 @@ class ChatEngine(
                     role = MessageRole.ASSISTANT,
                     content = content,
                     reasoning = reasoning,
+                    reasoningMs = when {
+                        reasoningStartedAt <= 0L -> 0L
+                        reasoningEndedAt > 0L -> (reasoningEndedAt - reasoningStartedAt).coerceAtLeast(1L)
+                        else -> (SystemClock.elapsedRealtime() - reasoningStartedAt).coerceAtLeast(1L)
+                    },
                     providerContent = providerContent,
                     toolCalls = calls.values.toList(),
                     status = status,
@@ -310,27 +345,45 @@ class ChatEngine(
                     updatedAt = System.currentTimeMillis()
                 )
                 _activeMessages.value += originalConversation.id to active()
-                gateway.stream(
-                    CompletionRequest(
-                        provider = provider,
-                        model = model,
-                        assistant = assistant,
-                        systemPrompt = systemPrompt,
-                        messages = history,
-                        toolDefinitions = tools.definitions,
-                        forceDisableReasoning = originalConversation.quickAsk
-                    )
-                ).collect { event ->
-                    when (event) {
-                        is StreamEvent.TextDelta -> content += event.text
-                        is StreamEvent.ReasoningDelta -> if (!originalConversation.quickAsk) {
-                            reasoning += event.text
+                try {
+                    gateway.stream(
+                        CompletionRequest(
+                            provider = provider,
+                            model = model,
+                            assistant = assistant,
+                            systemPrompt = systemPrompt,
+                            messages = history,
+                            toolDefinitions = tools.definitions,
+                        forceDisableReasoning = originalConversation.quickAsk,
+                        reasoningOverride = originalConversation.reasoningOverride
+                        )
+                    ).collect { event ->
+                        when (event) {
+                            is StreamEvent.TextDelta -> {
+                                if (event.text.isNotEmpty() && reasoningStartedAt > 0L && reasoningEndedAt == 0L) {
+                                    reasoningEndedAt = SystemClock.elapsedRealtime()
+                                }
+                                content += event.text
+                            }
+                            is StreamEvent.ReasoningDelta -> if (!originalConversation.quickAsk && originalConversation.reasoningOverride != false) {
+                                if (event.text.isNotEmpty() && reasoningStartedAt == 0L) {
+                                    reasoningStartedAt = SystemClock.elapsedRealtime()
+                                }
+                                reasoning += event.text
+                            }
+                            is StreamEvent.ToolDelta -> mergeToolDelta(calls, event.call)
+                            is StreamEvent.ProviderContent -> providerContent = event.content
+                            is StreamEvent.Usage -> usage = usage.merge(event.usage)
+                            StreamEvent.Completed -> Unit
                         }
-                        is StreamEvent.ToolDelta -> mergeToolDelta(calls, event.call)
-                        is StreamEvent.ProviderContent -> providerContent = event.content
-                        is StreamEvent.Usage -> usage = usage.merge(event.usage)
-                        StreamEvent.Completed -> Unit
+                        _activeMessages.value += originalConversation.id to active()
                     }
+                } finally {
+                    if (reasoningStartedAt > 0L && reasoningEndedAt == 0L) {
+                        reasoningEndedAt = SystemClock.elapsedRealtime()
+                    }
+                    // Preserve the final elapsed time before persistInterrupted copies this
+                    // snapshot, including silence after the last reasoning delta.
                     _activeMessages.value += originalConversation.id to active()
                 }
                 val assistantMessage = active(MessageStatus.COMPLETE)
@@ -341,6 +394,10 @@ class ChatEngine(
                     _temporaryMessages.value += originalConversation.id to history.toList()
                 }
                 finalPreview = content.ifBlank { reasoning }
+                // Publish COMPLETE before optional memory extraction. That work can be
+                // slow; leaving the active STREAMING snapshot in the overlay would make
+                // the finished reply continue to display "回复中" until extraction ends.
+                _activeMessages.value -= originalConversation.id
                 if (calls.isEmpty()) break
 
                 calls.values.forEach { call ->

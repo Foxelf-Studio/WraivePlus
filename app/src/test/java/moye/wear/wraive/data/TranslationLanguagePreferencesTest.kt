@@ -48,6 +48,16 @@ class TranslationLanguagePreferencesTest {
         assertEquals(builtIns, AppPreferences().translationTargetLanguages)
     }
 
+    @Test
+    fun deletingACustomPresetStaysDeletedWhenPreferencesAreReopened() {
+        seedPreferences("""{"translationTargetLanguages":["Esperanto","Italiano"]}""")
+        val store = PreferencesStore(context, gson)
+        store.update { preferences ->
+            preferences.copy(translationTargetLanguages = preferences.translationTargetLanguages - "Esperanto")
+        }
+        assertEquals(builtIns + "Italiano", PreferencesStore(context, gson).preferences.value.translationTargetLanguages)
+    }
+
     private fun seedPreferences(json: String) {
         context.getSharedPreferences("wraive_preferences", Context.MODE_PRIVATE)
             .edit().putString("preferences", json).apply()

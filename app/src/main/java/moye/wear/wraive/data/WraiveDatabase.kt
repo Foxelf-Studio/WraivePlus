@@ -4,6 +4,13 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import moye.wear.wraive.BuildConfig
+
+internal data class MessagePageRow(
+    val id: String,
+    val createdAt: Long,
+    val payload: String
+)
 
 class WraiveDatabase(context: Context) : SQLiteOpenHelper(
     context,
@@ -11,6 +18,10 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
     null,
     DATABASE_VERSION
 ) {
+    @Volatile
+    internal var messagePageRowsReadForTest: Int = 0
+        private set
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -111,6 +122,142 @@ class WraiveDatabase(context: Context) : SQLiteOpenHelper(
             }
         }
         return if (newestFirst) rows.asReversed() else rows
+    }
+
+    /** Reads only a newest-first raw page, preserving row coordinates even for invalid JSON. */
+    internal fun queryMessagePage(parentId: String, limit: Int): List<MessagePageRow> {
+        require(limit > 0)
+        return queryMessageRows(
+            selection = "kind = ? AND parent_id = ?",
+            selectionArgs = arrayOf(KIND_MESSAGE, parentId),
+            orderBy = "updated_at DESC, id DESC",
+            limit = limit
+        )
+    }
+
+    /** Reads only rows strictly older than the (createdAt,id) cursor. */
+    internal fun queryMessagePageBefore(
+        parentId: String,
+        createdAt: Long,
+        id: String,
+        limit: Int
+    ): List<MessagePageRow> {
+        require(limit > 0)
+        return queryMessageRows(
+            selection = "kind = ? AND parent_id = ? AND " +
+                "(updated_at < ? OR (updated_at = ? AND id < ?))",
+            selectionArgs = arrayOf(KIND_MESSAGE, parentId, createdAt.toString(), createdAt.toString(), id),
+            orderBy = "updated_at DESC, id DESC",
+            limit = limit
+        )
+    }
+
+    /** Returns the number of rows newer than a target, or null if it is absent in this conversation. */
+    internal fun countMessagesNewerThan(parentId: String, messageId: String): Long? {
+        val sql = """
+            SELECT target.updated_at,
+                   (SELECT COUNT(*) FROM entities newer
+                    WHERE newer.kind = target.kind
+                      AND newer.parent_id = target.parent_id
+                      AND (newer.updated_at > target.updated_at
+                           OR (newer.updated_at = target.updated_at AND newer.id > target.id)))
+            FROM entities target
+            WHERE target.kind = ? AND target.parent_id = ? AND target.id = ?
+        """.trimIndent()
+        return readableDatabase.rawQuery(
+            sql,
+            arrayOf(KIND_MESSAGE, parentId, messageId)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(1) else null
+        }
+    }
+
+    /** Resolves message ownership without deserializing its payload. */
+    internal fun messageParentId(messageId: String): String? =
+        readableDatabase.query(
+            "entities",
+            arrayOf("parent_id"),
+            "kind = ? AND id = ?",
+            arrayOf(KIND_MESSAGE, messageId),
+            null,
+            null,
+            null
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
+    /** Loads one payload using a scalar query so oversized JSON never enters CursorWindow. */
+    internal fun messagePayload(messageId: String): String? =
+        readableDatabase.compileStatement(
+            "SELECT payload FROM entities WHERE kind = ? AND id = ?"
+        ).use { statement ->
+            statement.bindString(1, KIND_MESSAGE)
+            statement.bindString(2, messageId)
+            runCatching { statement.simpleQueryForString() }.getOrNull()
+        }
+
+    /** Minimal indexed metadata plus one scalar payload at a time; does not use SQLite JSON1. */
+    internal fun forEachMessageTimelineRow(
+        parentId: String,
+        action: (id: String, createdAt: Long, payload: String) -> Unit
+    ) {
+        val db = readableDatabase
+        db.query(
+            "entities",
+            arrayOf("id", "updated_at"),
+            "kind = ? AND parent_id = ?",
+            arrayOf(KIND_MESSAGE, parentId),
+            null,
+            null,
+            "updated_at ASC, id ASC"
+        ).use { cursor ->
+            db.compileStatement("SELECT payload FROM entities WHERE kind = ? AND id = ?").use { statement ->
+                statement.bindString(1, KIND_MESSAGE)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0)
+                    statement.bindString(2, id)
+                    val payload = runCatching { statement.simpleQueryForString() }.getOrNull() ?: continue
+                    action(id, cursor.getLong(1), payload)
+                }
+            }
+        }
+    }
+
+    private fun queryMessageRows(
+        selection: String,
+        selectionArgs: Array<String>,
+        orderBy: String,
+        limit: Int
+    ): List<MessagePageRow> {
+        val db = readableDatabase
+        val rowsNewestFirst = db.query(
+            "entities",
+            // Never project message JSON into CursorWindow; even many moderately large rows can
+            // exhaust its shared window. Scalar reads preserve the existing oversized-row fix.
+            arrayOf("id", "updated_at"),
+            selection,
+            selectionArgs,
+            null,
+            null,
+            orderBy,
+            limit.toString()
+        ).use { cursor ->
+            db.compileStatement("SELECT payload FROM entities WHERE kind = ? AND id = ?").use { statement ->
+                statement.bindString(1, KIND_MESSAGE)
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0)
+                        statement.bindString(2, id)
+                        val payload = statement.simpleQueryForString()
+                        add(MessagePageRow(id, cursor.getLong(1), payload))
+                    }
+                }
+            }
+        }
+        if (BuildConfig.DEBUG) messagePageRowsReadForTest += rowsNewestFirst.size
+        return rowsNewestFirst.asReversed()
+    }
+
+    internal fun resetMessagePageRowsReadForTest() {
+        messagePageRowsReadForTest = 0
     }
 
     fun delete(kind: String, id: String) {

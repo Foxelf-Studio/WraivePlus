@@ -15,9 +15,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -43,6 +45,7 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import kotlinx.coroutines.launch
 import moye.wear.wraive.ui.theme.isLightScheme
 import moye.wear.wraive.ui.tr
 
@@ -52,6 +55,14 @@ val LocalWearBackAction = staticCompositionLocalOf<(() -> Unit)?> { null }
 fun WearBackButton(onBack: () -> Unit) {
     EdgeButton(onClick = onBack) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("返回"))
+    }
+}
+
+@Composable
+fun WearScrollToTopButton(scrollState: TransformingLazyColumnState) {
+    val scope = rememberCoroutineScope()
+    EdgeButton(onClick = { scope.launch { scrollState.animateScrollToItem(0) } }) {
+        Icon(Icons.Default.ArrowUpward, contentDescription = tr("回到顶部"))
     }
 }
 

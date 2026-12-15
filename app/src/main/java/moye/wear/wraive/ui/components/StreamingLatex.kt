@@ -1,7 +1,11 @@
 package moye.wear.wraive.ui.components
 
+import android.graphics.RectF
+import android.graphics.Path
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.widget.TextView
 import io.noties.markwon.Markwon
 import io.noties.markwon.MarkwonPlugin
@@ -23,6 +27,85 @@ internal class StreamingLatexPlugin(delegate: JLatexMathPlugin) : MarkwonPlugin 
 
 /** Supply the cell width before async math finishes, so Markwon can request the correct height. */
 internal class MarkdownTextView(context: android.content.Context) : TextView(context) {
+    var onFormulaClick: ((String) -> Unit)? = null
+    private var downFormula: JLatexAsyncDrawableSpan? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var downTime = 0L
+    private var formulaTapMoved = false
+    private val formulaTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+    /**
+     * Let TextView own the complete gesture for native selection. Only intercept a short,
+     * stationary UP on the same completed formula, before TextView collapses a selection.
+     * Parent scrolling, multi-touch and long presses must never open a preview.
+     */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downFormula = if (onFormulaClick != null) formulaAt(event.x, event.y) else null
+                downX = event.x
+                downY = event.y
+                downTime = event.eventTime
+                formulaTapMoved = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> formulaTapMoved = true
+            MotionEvent.ACTION_MOVE -> {
+                if (kotlin.math.abs(event.x - downX) > formulaTouchSlop ||
+                    kotlin.math.abs(event.y - downY) > formulaTouchSlop) formulaTapMoved = true
+            }
+            MotionEvent.ACTION_UP -> {
+                val pressed = downFormula
+                downFormula = null
+                if (pressed != null && !formulaTapMoved &&
+                    event.eventTime - downTime < ViewConfiguration.getLongPressTimeout() &&
+                    formulaAt(event.x, event.y) === pressed && selectionStart == selectionEnd) {
+                    // Cancel TextView's press bookkeeping without replacing its selection machinery.
+                    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
+                    onFormulaClick?.invoke(pressed.drawable.destination.trim())
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> downFormula = null
+        }
+        return super.onTouchEvent(event)
+    }
+
+    internal fun formulaAt(viewX: Float, viewY: Float): JLatexAsyncDrawableSpan? {
+        val spanned = text as? Spanned ?: return null
+        if (layout == null) return null
+        return spanned.getSpans(0, spanned.length, JLatexAsyncDrawableSpan::class.java)
+            .firstOrNull { it.drawable.hasResult() && formulaBounds(it)?.contains(viewX, viewY) == true }
+    }
+
+    /** Coordinates are local to this TextView, including padding and any native scrolling. */
+    internal fun formulaBounds(span: JLatexAsyncDrawableSpan): RectF? {
+        val spanned = text as? Spanned ?: return null
+        val textLayout = layout ?: return null
+        val start = spanned.getSpanStart(span)
+        val end = spanned.getSpanEnd(span)
+        if (start < 0 || end <= start || !span.drawable.hasResult()) return null
+        val line = textLayout.getLineForOffset(start)
+        val pathBounds = RectF()
+        // Selection geometry follows Android's bidi/list/paragraph layout rather than
+        // assuming the formula always starts at the leftmost edge of its line.
+        val path = Path()
+        textLayout.getSelectionPath(start, end, path)
+        path.computeBounds(pathBounds, true)
+        val left = pathBounds.left
+        val width = span.drawable.bounds.width().toFloat()
+        val height = span.drawable.bounds.height().toFloat()
+        // Markwon's ALIGN_CENTER positions drawables using the line's top/bottom metrics.
+        val lineTop = textLayout.getLineTop(line)
+        val lineBottom = textLayout.getLineBottom(line)
+        val top = lineBottom - height - ((lineBottom - lineTop - height).toInt() / 2)
+        return RectF(left, top, left + width, top + height).apply {
+            offset(totalPaddingLeft.toFloat() - scrollX, totalPaddingTop.toFloat() - scrollY)
+        }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
         if (width > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
