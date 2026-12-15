@@ -207,6 +207,11 @@ fun AboutScreen(httpClient: OkHttpClient) {
             AboutPanel("更新内容", Icons.Default.History) {
                 Text("v${current.version}", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
+                current.theme?.let { theme ->
+                    Text("更新主题：$theme", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp))
+                }
                 current.notes.forEach { entry ->
                     ChangelogBulletItem(entry)
                 }
@@ -245,6 +250,11 @@ fun AboutScreen(httpClient: OkHttpClient) {
             appReleaseNotes.forEach { release ->
                 item(key = "release-${release.version}") {
                     AboutPanel("v${release.version}", Icons.Default.History) {
+                        release.theme?.let { theme ->
+                            Text("更新主题：$theme", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 4.dp))
+                        }
                         release.notes.forEach { note -> ChangelogBulletItem(note) }
                     }
                 }

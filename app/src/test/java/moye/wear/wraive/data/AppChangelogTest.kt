@@ -6,21 +6,37 @@ import org.junit.Test
 class AppChangelogTest {
     @Test
     fun release130ListsAllRequestedFeaturesAndFixes() {
+        val notes130 = releaseNotesFor("1.3.0")
+        assertEquals("优化使用体验，高效学习", notes130.theme)
         assertEquals(
             listOf(
-                "新增会话时间轴浮窗，长按滚动条可快速跳转并支持分页加载更早对话",
-                "重做翻译工作台，提供语言与助手选择、可保存的语言预设和可编辑译文",
-                "修复全局搜索结果无法跳转到目标消息的问题",
-                "折叠历史会话改为每次手势上滑追加显示 5 条",
-                "修复手机高密度屏幕下部分公式显示异常的问题",
-                "同一会话内可切换思考与非思考模式，取代独立快速问答入口",
-                "会话底部新增思考开关与输入双按钮，回到底部时弹出并回弹",
-                "修复翻译工作台自定义目标语言左滑删除难触发的问题",
-                "新增思考过程滚动预览与耗时，完整显示仓库更新说明"
+                "新增会话时间轴，长按滚动条打开，可以快速定位以往对话",
+                "新增公式查看功能，点击公式即可进入，支持无界放大、拖动",
+                "新增思考过程流式展示（此版本不够优雅，后续会优化）",
+                "重做翻译工作台，译文可编辑，支持快速切换目标语言、添加预设语言，左滑删除预设",
+                "翻译工作台新增特色档位\"文言文→白话文\"，文言字词快速翻译，支持多义输出",
+                "会话内输入消息按键改为双按钮，可快速切换思考与非思考模式",
+                "快速问答模式和普通模式已合并",
+                "主页UI优化，菜单移到上方",
+                "进一步优化进入长会话的流畅度，大幅降低卡顿",
+                "部分界面底部的返回按钮替换成回到顶部",
+                "修复全局搜索无法定位到原消息位置的问题",
+                "修复应用内更新无法完整显示更新日志的问题",
+                "修复手机高密度屏幕下部分公式显示异常的问题"
             ),
-            releaseNotesFor("1.3.0").notes
+            notes130.notes
         )
-        assertEquals("1.3.0", appReleaseNotes.first().version)
+        assertEquals("1.3.1", appReleaseNotes.first().version)
+        assertEquals("1.3.0", releaseNotesFor("1.3.0").version)
+    }
+
+    @Test
+    fun release131ExplainsThatItsOnlyChangeIsTheCorrectedInAppChangelog() {
+        val notes131 = releaseNotesFor("1.3.1")
+        assertEquals("1.3.1", notes131.version)
+        assertEquals(listOf("我忘记改应用内的更新日志了，这版补上了😂"), notes131.notes)
+        assertEquals(listOf("1.3.1", "1.3.0", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
+            appReleaseNotes.map { it.version })
     }
 
     @Test
