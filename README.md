@@ -44,13 +44,13 @@ Wraive+ 是 [Wraive](https://github.com/youshen2/Wraive) 的二次开发版本�
 1. 从首页底部菜单进入 **设置 → 模型与助手 → 模型供应商**，添加供应商，填写接口类型、服务地址和 API Key。
 2. 打开对应的供应商详情页，拉取模型列表或手动添加模型。
 3. 在 **设置 → 模型与助手 → 助手** 中创建或编辑助手，为其选择模型。
-4. 回到首页，通过底部菜单创建新对话或临时对话。
+4. 回到首页创建新对话；首页的历史会话列表、底部菜单可直接打开已有对话并管理临时对话。
 
 搜索、MCP、语音和云备份服务可在设置中按需配置。
 
 连接 DeepSeek 官方 API（OpenAI 基地址 `https://api.deepseek.com`，Anthropic 基地址 `https://api.deepseek.com/anthropic`）时，`deepseek-flash` 及其官方兼容别名默认启用联网搜索和链接读取，由 DeepSeek 服务端执行，并保留引用来源与多轮网页上下文。`deepseek-v4-pro` 使用 Responses 或 Anthropic 协议时默认启用官方联网搜索。能力与接入格式见 [DeepSeek Web Tools](https://api-docs.deepseek.com/guides/web_tools/)、[Responses](https://api-docs.deepseek.com/guides/responses_api/) 和 [Anthropic](https://api-docs.deepseek.com/guides/anthropic_api/) 文档。
 
-快速问答模式会明确关闭 DeepSeek 思考，且不会被供应商或助手的自定义思考参数重新开启。官方 Flash 原生联网工具与客户端 function/MCP 工具只能在思考模式下混用：快速问答及其他非思考请求保留官方搜索和链接读取，不再附带计算器、当前时间、外部搜索等客户端工具；不含官方原生联网工具的请求仍可使用客户端工具。助手保存的原始配置不变。
+会话底部可随时切换 DeepThink 思考开关与输入按钮：开关在思考与非思考模式间切换，修改只作用于当前会话，关闭后仍保留历史思考内容。菜单不再提供独立的快速问答入口。显式关闭思考时会覆盖供应商或助手的自定义思考参数，官方 Flash 原生联网工具与客户端 function/MCP 工具只能在思考模式下混用：非思考请求保留官方搜索和链接读取，不再附带计算器、当前时间、外部搜索等客户端工具；不含官方原生联网工具的请求仍可使用客户端工具。助手保存的原始配置不变。
 
 ## 构建与安装
 
