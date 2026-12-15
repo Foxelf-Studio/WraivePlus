@@ -33,3 +33,29 @@ Thumbs.db
 
 # Local agent workspace data
 .workbuddy/
+
+# Locally generated release deliverables (APKs, checksums, preview images)
+/release/
+
+# Locally extracted third-party icon material and scratch tooling. Only the
+# selected runtime PNGs under app/src/main/res/drawable-nodpi/ are tracked.
+/deepseek-toggle-button-icon/
+/deepseek-toggle-button-icon.zip
+
+# Local engineering notes, diagnostic output and performance reports
+/*_SUMMARY.md
+/REASONING_STREAM_PROMPT.md
+/app/src/androidTest/assets/phone-projection-summary.txt
+
+# Upstream accidentally tracked release output (kept locally, not source)
+/app/release/
+
+# Local tooling and machine-specific crash/log captures
+.vscode/
+*.hprof
+hs_err_pid*.log
+
+# Additional local signing material
+*.p12
+*.pfx
+*.pem
