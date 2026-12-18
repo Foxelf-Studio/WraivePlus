@@ -26,39 +26,37 @@ internal fun cachedMessageBodyChunks(source: String, markdown: Boolean): List<Me
 }
 
 internal data class PreparedChatItems(
-    val conversationId: String, val messages: List<ChatMessage>, val expanded: List<String>, val showReasoning: Boolean,
-    val markdown: Boolean, val items: List<ChatMessageItem>
+    val conversationId: String, val messages: List<ChatMessage>, val markdown: Boolean, val items: List<ChatMessageItem>
 ) {
-    fun matches(messages: List<ChatMessage>, expanded: List<String>, showReasoning: Boolean, markdown: Boolean): Boolean =
-        this.messages == messages && this.expanded == expanded &&
-            this.showReasoning == showReasoning && this.markdown == markdown
+    fun matches(messages: List<ChatMessage>, markdown: Boolean): Boolean =
+        this.messages == messages && this.markdown == markdown
 }
 
 @Composable
 internal fun rememberPreparedChatItems(
-    conversationId: String, messages: List<ChatMessage>, expanded: List<String>, showReasoning: Boolean, markdown: Boolean,
+    conversationId: String, messages: List<ChatMessage>, markdown: Boolean,
     materializeAllBodyChunks: Boolean = false
 ): PreparedChatItems {
     // Compare immutable input lists directly. A same-length replacement or status
     // transition in the same millisecond is still a different render.
-    val needsWorker = remember(messages, expanded, showReasoning, materializeAllBodyChunks) {
+    val needsWorker = remember(messages, materializeAllBodyChunks) {
         materializeAllBodyChunks || messages.any {
-            it.content.length >= 4_000 || (showReasoning && it.id in expanded && it.reasoning.length >= 8_000)
+            it.content.length >= 4_000
         }
     }
-    fun prepare() = PreparedChatItems(conversationId, messages, expanded, showReasoning, markdown,
-        chatMessageItems(messages, expanded, showReasoning, markdown, materializeAllBodyChunks))
-    val immediate = remember(conversationId, messages, expanded, showReasoning, markdown, materializeAllBodyChunks) {
+    fun prepare() = PreparedChatItems(conversationId, messages, markdown,
+        chatMessageItems(messages, markdown, materializeAllBodyChunks))
+    val immediate = remember(conversationId, messages, markdown, materializeAllBodyChunks) {
         if (needsWorker) null else prepare()
     }
     val empty = remember(conversationId) {
-        PreparedChatItems(conversationId, emptyList(), emptyList(), false, markdown, emptyList())
+        PreparedChatItems(conversationId, emptyList(), markdown, emptyList())
     }
-    val prepared by produceState(immediate ?: empty, conversationId, messages, expanded, showReasoning, markdown, materializeAllBodyChunks) {
+    val prepared by produceState(immediate ?: empty, conversationId, messages, markdown, materializeAllBodyChunks) {
         value = immediate ?: withContext(Dispatchers.Default) { prepare() }
     }
     // A growing reply can cross the worker threshold mid-stream. Keep the previous
     // rows mounted until the next plan is ready, without exposing a different chat.
     return immediate ?: prepared.takeIf { it.conversationId == conversationId && messages.isNotEmpty() &&
-        it.showReasoning == showReasoning && it.markdown == markdown } ?: empty
+        it.markdown == markdown } ?: empty
 }

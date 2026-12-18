@@ -228,7 +228,7 @@ class ChatStreamingTest {
             id = "actions-reply", conversationId = conversation.id, role = MessageRole.ASSISTANT,
             content = "从消息操作返回后，应停留在原来的阅读位置。\n".repeat(120)
         )
-        val renderedItems = chatMessageItems(listOf(message), emptyList(), true, markdownEnabled = false)
+        val renderedItems = chatMessageItems(listOf(message), markdownEnabled = false)
         lateinit var state: LazyListState
         val showActions = mutableStateOf(false)
         compose.setContent {
@@ -380,7 +380,7 @@ class ChatStreamingTest {
         val conversation = Conversation(id = "chunked-chat", assistantId = "assistant")
         val message = ChatMessage(id = "chunked-reply", conversationId = conversation.id,
             role = MessageRole.ASSISTANT, content = content)
-        val renderedItems = chatMessageItems(listOf(message), emptyList(), true, markdownEnabled)
+        val renderedItems = chatMessageItems(listOf(message), markdownEnabled)
         assertTrue("The fixture must produce multiple outer body chunks", renderedItems.size > 1)
         val state = LazyListState()
         compose.setContent {
@@ -423,7 +423,7 @@ class ChatStreamingTest {
             id = "long-reply", conversationId = conversation.id, role = MessageRole.ASSISTANT,
             content = content
         )
-        val renderedItems = chatMessageItems(listOf(message), emptyList(), true, markdownEnabled)
+        val renderedItems = chatMessageItems(listOf(message), markdownEnabled)
         val state = LazyListState()
         compose.setContent {
             WraiveTheme(dynamicColor = false, localeTag = "zh") {
@@ -490,7 +490,7 @@ class ChatStreamingTest {
         compose.onNodeWithContentDescription("回到最新消息").assertIsDisplayed()
         val viewport = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
         val jump = compose.onNodeWithTag("chat-jump-to-bottom").fetchSemanticsNode().boundsInRoot
-        assertTrue("Jump button must be horizontally centered within the viewport", kotlin.math.abs(jump.center.x - viewport.center.x) <= jump.width)
+        assertTrue("Jump and stop controls must stay separate", !jump.overlaps(stopBounds))
         assertTrue("Jump button must be near the bottom of the viewport", jump.top > viewport.center.y)
         assertTrue("Jump button must remain above the bottom input control", jump.bottom < viewport.bottom)
         val readingPosition = compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y
@@ -499,16 +499,17 @@ class ChatStreamingTest {
         assertEquals("Reading older content must not be interrupted by new tokens",
             readingPosition, compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y, 1f)
 
-        compose.onNodeWithTag("chat-jump-to-bottom").performTouchInput { click() }
-        compose.waitForIdle()
-        compose.onNodeWithTag("chat-bottom").assertIsDisplayed()
         compose.runOnIdle {
             reply.value = reply.value.copy(status = MessageStatus.COMPLETE)
             generating.value = false
         }
         compose.waitForIdle()
+        assertEquals("Finishing must retain the visible reading position", readingPosition,
+            compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y, 1f)
+        compose.onNodeWithTag("chat-jump-to-bottom").performTouchInput { click() }
+        compose.waitForIdle()
         compose.onNodeWithTag("chat-bottom").assertIsDisplayed()
-        val lastItem = chatMessageItems(listOf(reply.value), emptyList(), true, markdownEnabled = true).last()
+        val lastItem = chatMessageItems(listOf(reply.value), markdownEnabled = true).last()
         assertBottomPillsClearLatest("message-${lastItem.key}")
         compose.onNodeWithContentDescription("停止").assertDoesNotExist()
     }

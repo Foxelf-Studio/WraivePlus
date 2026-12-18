@@ -59,12 +59,12 @@ class ChatTimelineTest {
     )
 
     @Test
-    fun indexCountsTitleLoaderAndEveryRenderedReasoningRow() {
+    fun indexCountsTitleAndLoaderWithoutExpandingReasoning() {
         val assistant = stream.copy(id = "split", reasoning = "thinking\n".repeat(210))
         val messages = listOf(firstPrompt, assistant, secondPrompt, stream)
-        val items = chatMessageItems(messages, listOf(assistant.id), showReasoning = true)
+        val items = chatMessageItems(messages)
         val renderedIndex = items.indexOfFirst { it.key == secondPrompt.id }
-        assertTrue(renderedIndex > 2)
+        assertEquals(2, renderedIndex)
         assertEquals(renderedIndex + 2, chatTimelineIndex(items, secondPrompt.id, hasOlder = true))
         assertEquals(renderedIndex + 1, chatTimelineIndex(items, secondPrompt.id, hasOlder = false))
         assertNull(chatTimelineIndex(items, "missing", hasOlder = true))
@@ -115,6 +115,8 @@ class ChatTimelineTest {
         }
         val list = compose.onNodeWithTag("chat-timeline-list")
         list.assertIsDisplayed()
+        compose.onNodeWithTag("chat-timeline-round-second").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("chat-timeline-load-older"))
         // Use semantics geometry rather than viewport-dependent lazy-list indices.
         val olderBounds = compose.onNodeWithTag("chat-timeline-load-older")
             .fetchSemanticsNode().boundsInRoot
@@ -234,6 +236,7 @@ class ChatTimelineTest {
         }
         compose.runOnIdle { assertEquals(0, timelineLoads); assertEquals(15, messages.size) }
         compose.onNodeWithTag("chat-timeline-indicator").performTouchInput { longClick() }
+        compose.onNodeWithTag("chat-timeline-round-round-49").assertIsDisplayed()
         compose.onNodeWithTag("chat-timeline-list")
             .performScrollToNode(hasTestTag("chat-timeline-round-round-0"))
         compose.runOnIdle {

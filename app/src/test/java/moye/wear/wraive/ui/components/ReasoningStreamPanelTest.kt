@@ -184,7 +184,7 @@ class ReasoningStreamPanelTest {
         var rendered = ""
         compose.setContent {
             val current = message.value
-            val prepared = rememberPreparedChatItems("chat", listOf(current), emptyList(), true, true)
+            val prepared = rememberPreparedChatItems("chat", listOf(current), true)
             SideEffect {
                 if (prepared.items.isEmpty()) emptyFrame = true
                 rendered = prepared.items.joinToString("") { it.bodyText ?: it.message.content }
@@ -212,11 +212,11 @@ class ReasoningStreamPanelTest {
         val observations = mutableListOf<PreparationObservation>()
         compose.setContent {
             val current = message.value
-            val prepared = rememberPreparedChatItems("chat", listOf(current), emptyList(), true, false)
+            val prepared = rememberPreparedChatItems("chat", listOf(current), false)
             SideEffect {
                 observations += PreparationObservation(
                     length = current.reasoning.length,
-                    ready = prepared.matches(listOf(current), emptyList(), true, false),
+                    ready = prepared.matches(listOf(current), false),
                     parts = prepared.items.map { it.part },
                     currentText = prepared.items.singleOrNull()?.message?.reasoning == current.reasoning
                 )

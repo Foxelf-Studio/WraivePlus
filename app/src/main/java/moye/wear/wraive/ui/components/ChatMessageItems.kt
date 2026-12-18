@@ -4,7 +4,7 @@ import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.MessageRole
 
 internal enum class MessagePart {
-    FULL, HEADER, REASONING, FOOTER,
+    FULL,
     BODY_FIRST, BODY, BODY_LAST,
     TABLE_FIRST, TABLE, TABLE_LAST
 }
@@ -12,7 +12,6 @@ internal enum class MessagePart {
 internal data class ChatMessageItem(
     val message: ChatMessage,
     val part: MessagePart,
-    val reasoningText: String = "",
     val offset: Int = 0,
     val bodyText: String? = null,
     val bodyHasHeader: Boolean = false,
@@ -20,18 +19,15 @@ internal data class ChatMessageItem(
     val tablePage: LargeTablePage? = null
 ) {
     val key: String
-        get() = if (tablePage != null) "${message.id}:TABLE:$offset" else when (part) {
-            MessagePart.FULL, MessagePart.HEADER -> message.id
-            MessagePart.BODY_FIRST -> if (bodyHasHeader) "${message.id}:BODY:$offset" else message.id
-            MessagePart.BODY, MessagePart.BODY_LAST -> "${message.id}:BODY:$offset"
-            else -> "${message.id}:${part.name}:$offset:${tablePage?.sourceRow ?: 0}"
+        get() = when {
+            !bodyHasHeader -> message.id
+            tablePage != null -> "${message.id}:TABLE:$offset:${tablePage.sourceRow}"
+            else -> "${message.id}:BODY:$offset"
         }
 }
 
 internal fun chatMessageItems(
     messages: List<ChatMessage>,
-    expandedIds: List<String>,
-    showReasoning: Boolean,
     markdownEnabled: Boolean = true,
     materializeAllBodyChunks: Boolean = false
 ): List<ChatMessageItem> = buildList {
@@ -43,23 +39,12 @@ internal fun chatMessageItems(
         ) {
             cachedMessageBodyChunks(message.content, markdownEnabled)
         } else emptyList()
-        val expanded = showReasoning && message.role == MessageRole.ASSISTANT &&
-            message.id in expandedIds && message.reasoning.isNotBlank()
-        if (expanded) {
-            add(ChatMessageItem(message, MessagePart.HEADER))
-            var offset = 0
-            splitReasoning(message.reasoning).forEach { chunk ->
-                add(ChatMessageItem(message, MessagePart.REASONING, chunk, offset))
-                offset += chunk.length
-            }
-        }
-        if (chunks.size > 1 || (shouldPrepareBody && markdownEnabled && chunks.isNotEmpty()) ||
-            (shouldPrepareBody && expanded && chunks.isNotEmpty())) {
+        if (chunks.size > 1 || (shouldPrepareBody && markdownEnabled && chunks.isNotEmpty())) {
             val parts = chunks.flatMap { chunk -> splitBodyChunkForRendering(chunk, markdownEnabled) }
             parts.forEachIndexed { index, body ->
                 val first = index == 0
                 val last = index == parts.lastIndex
-                if (parts.size == 1 && body.tablePage == null && !expanded) {
+                if (parts.size == 1 && body.tablePage == null) {
                     add(ChatMessageItem(message, MessagePart.FULL, bodyText = body.text, offset = body.offset))
                     return@forEachIndexed
                 }
@@ -72,10 +57,8 @@ internal fun chatMessageItems(
                     else -> MessagePart.BODY
                 }
                 add(ChatMessageItem(message, bodyPart, offset = body.offset, bodyText = body.text,
-                    bodyHasHeader = expanded || !first, bodyHasFooter = !last, tablePage = body.tablePage))
+                    bodyHasHeader = !first, bodyHasFooter = !last, tablePage = body.tablePage))
             }
-        } else if (expanded) {
-            add(ChatMessageItem(message, MessagePart.FOOTER))
         } else {
             add(ChatMessageItem(message, MessagePart.FULL))
         }

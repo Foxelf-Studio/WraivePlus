@@ -21,7 +21,19 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.BiasAlignment
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
+import moye.wear.wraive.model.MessageRole
+import moye.wear.wraive.model.MessageStatus
+import moye.wear.wraive.ui.theme.LocalScreenRound
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -218,9 +230,26 @@ fun ChatScreen(
     val rotaryBehavior = rememberChatRotaryScrollableBehavior(state)
     val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
-    // Only opening a conversation and explicitly sending a prompt position the list.
-    // Streaming text, async formula layout and the end of generation never move it.
+    val round = LocalScreenRound.current
+    val density = LocalDensity.current
+    val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val smallRound = round && LocalConfiguration.current.screenWidthDp <= 200
+    val stopSize = if (smallRound) 26.dp else if (round) 30.dp else 44.dp
+    val stopInset = if (smallRound) 8.dp else if (round) 9.dp else maxOf(12.dp, bottomInset + 4.dp)
+    val controlSpace = if (generating) stopSize + stopInset + 3.dp else 0.dp
+    var screenHeight by remember { mutableIntStateOf(0) }
+    var waitingHeight by remember(conversation.id) { mutableIntStateOf(0) }
     var sentAfterId by remember(conversation.id) { mutableStateOf<String?>(null) }
+    // One gesture opts out for the rest of this request, including tool rounds.
+    var reading by rememberSaveable(conversation.id) { mutableStateOf(scrollAnchor != null || searchTargetMessageId != null) }
+    val manualScroll = remember(conversation.id) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) reading = true
+                return Offset.Zero
+            }
+        }
+    }
     var pendingBelow by rememberSaveable(conversation.id) { mutableIntStateOf(0) }
     var previousLastId by rememberSaveable(conversation.id) { mutableStateOf(messages.lastOrNull()?.id) }
     val atBottom by remember(state) { derivedStateOf { !state.canScrollForward } }
@@ -243,32 +272,42 @@ fun ChatScreen(
     // A local toggle upgrades legacy quick-ask before persistence emits its copy.
     val effectiveShowReasoning = showReasoning &&
         !(conversation.quickAsk && conversation.reasoningOverride == null && !localReasoningOverrideSet)
-    val preparedChat = rememberPreparedChatItems(conversation.id, messages, expandedReasoningIds, effectiveShowReasoning,
-        markdownEnabled, materializeAllBodyChunks)
+    val preparedChat = rememberPreparedChatItems(conversation.id, messages, markdownEnabled, materializeAllBodyChunks)
     val chatItems = preparedChat.items
-    val renderReady = preparedChat.matches(messages, expandedReasoningIds, effectiveShowReasoning, markdownEnabled)
+    val renderReady = preparedChat.matches(messages, markdownEnabled)
     val loadOlderOffset = if (hasOlderMessages) 1 else 0
     val preparingMessage = messages.isNotEmpty() && !renderReady && chatItems.isEmpty()
     val bottomIndex = if (messages.isEmpty()) 2 + loadOlderOffset
         else chatItems.size + 1 + loadOlderOffset + if (preparingMessage) 1 else 0
     var initialPositioned by rememberSaveable(conversation.id) { mutableStateOf(false) }
+    val latest = messages.lastOrNull()
+    val waiting = generating && latest?.role == MessageRole.ASSISTANT &&
+        latest.status == MessageStatus.STREAMING && latest.content.isBlank()
+    // The list ends above the floating controls. Extra space centres the whole
+    // waiting bubble on a round display, including its title and streaming panel.
+    val waitingGap = if (waiting && round && waitingHeight > 0) with(density) {
+        ((screenHeight - waitingHeight).toDp() / 2 - controlSpace - 2.dp).coerceAtLeast(0.dp)
+    } else 0.dp
     LaunchedEffect(conversation.id, renderReady, lastId, scrollAnchor, searchTargetMessageId,
-        generating, expandedReasoningIds, bottomIndex) {
-        if (!renderReady || messages.isEmpty()) return@LaunchedEffect
+        generating, expandedReasoningIds, bottomIndex, reading, waiting, waitingHeight, waitingGap) {
+        if (reading || searchTargetMessageId != null || scrollAnchor != null) {
+            initialPositioned = true
+            sentAfterId = null
+            return@LaunchedEffect
+        }
+        if ((!renderReady && !waiting) || messages.isEmpty() || state.isScrollInProgress) return@LaunchedEffect
+        if (waiting && chatItems.lastOrNull()?.message?.id != lastId) return@LaunchedEffect
         val sent = sentAfterId != null && lastId != sentAfterId
-        if (initialPositioned && !sent) return@LaunchedEffect
+        if (initialPositioned && !sent && !waiting) return@LaunchedEffect
         initialPositioned = true
         sentAfterId = null
-        if (searchTargetMessageId != null || scrollAnchor != null || state.isScrollInProgress) return@LaunchedEffect
         state.requestScrollToItem(bottomIndex)
-        // On opening completed history, code and math can finish laying out after
-        // the first measure. Stop correcting as soon as the user scrolls, a new
-        // reply starts, or a different list/expansion replaces this one.
-        if (!sent && !generating) {
+        // A completed history page may still be laying out code or math.
+        if (!sent && !generating && latest?.status != MessageStatus.STREAMING) {
             snapshotFlow { state.isScrollInProgress to state.canScrollForward }
                 .takeWhile { (scrolling, _) -> !scrolling }
                 .collect { (_, canScroll) ->
-                    if (canScroll && !state.isScrollInProgress) state.requestScrollToItem(bottomIndex)
+                    if (canScroll && !reading && !state.isScrollInProgress) state.requestScrollToItem(bottomIndex)
                 }
         }
     }
@@ -278,6 +317,7 @@ fun ChatScreen(
     // rendered item key (not by a stale global offset).
     LaunchedEffect(searchTargetMessageId, searchTargetReady, searchJumpResetToken, renderReady, messages.size, hasOlderMessages, chatItems.size) {
         val targetId = searchTargetMessageId ?: return@LaunchedEffect
+        reading = true
         if (!searchTargetReady || !renderReady) return@LaunchedEffect
         if (messages.isEmpty() && !hasOlderMessages) {
             onSearchTargetHandled(targetId)
@@ -386,6 +426,7 @@ fun ChatScreen(
     val timelineAvailable = !showInput && (messages.isNotEmpty() || hasOlderMessages)
     Box(
         Modifier.fillMaxSize().hierarchicalFocusGroup(active = !showInput)
+            .onSizeChanged { screenHeight = it.height }
             .onGloballyPositioned { viewportCoordinates.value = it }
             .chatTimelineGesture(
                 trackBounds = {
@@ -413,16 +454,23 @@ fun ChatScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
                     .testTag("chat-list")
+                    .padding(bottom = controlSpace)
+                    .nestedScroll(manualScroll)
+                    .onPreRotaryScrollEvent {
+                        if (it.verticalScrollPixels != 0f) reading = true
+                        false
+                    }
                     .requestFocusOnHierarchyActive()
                     .rotaryScrollable(rotaryBehavior, focusRequester),
                 state = state,
+                verticalArrangement = if (waiting) Arrangement.Bottom else Arrangement.Top,
                 // The overlay reaches 70dp above the bottom (48dp + 22dp).
                 // Keep the last bubble/attachment at least 4dp above its top.
                 contentPadding = PaddingValues(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     top = contentPadding.calculateTopPadding(),
                     end = contentPadding.calculateEndPadding(layoutDirection),
-                    bottom = maxOf(contentPadding.calculateBottomPadding(), 74.dp)
+                    bottom = if (generating) waitingGap else maxOf(contentPadding.calculateBottomPadding(), 74.dp)
                 )
             ) {
                 item(key = "chat-title") {
@@ -480,7 +528,6 @@ fun ChatScreen(
                     MessageBubble(
                         message = message,
                         part = item.part,
-                        reasoningText = item.reasoningText,
                         bodyText = item.bodyText,
                         bodyHasHeader = item.bodyHasHeader,
                         bodyHasFooter = item.bodyHasFooter,
@@ -492,16 +539,20 @@ fun ChatScreen(
                         markdownEnabled = markdownEnabled,
                         onLongClick = { onMessageActions(message) },
                         onReasoningToggle = {
+                            reading = true
                             val expanding = message.id !in expandedReasoningIds
                             expandedReasoningIds = if (expanding) expandedReasoningIds + message.id
                                 else expandedReasoningIds - message.id
                         },
                         modifier = Modifier.testTag(if (item.part == MessagePart.BODY_FIRST) "message-${message.id}" else "message-${item.key}")
-                            .padding(bottom = if (item.part == MessagePart.FULL || item.part == MessagePart.FOOTER || item.part == MessagePart.BODY_LAST) 8.dp else 0.dp)
+                            .then(if (waiting && message.id == lastId) Modifier.onSizeChanged {
+                                waitingHeight = it.height
+                            } else Modifier)
+                            .padding(bottom = if (!item.bodyHasFooter && !(generating && message.id == lastId)) 8.dp else 0.dp)
                     )
                 }
                 item(key = "chat-bottom") {
-                    Spacer(Modifier.fillMaxWidth().height(8.dp)
+                    Spacer(Modifier.fillMaxWidth().height(if (generating) 2.dp else 8.dp)
                         .testTag(if (preparingMessage) "chat-preparing-bottom" else "chat-bottom"))
                 }
             }
@@ -520,17 +571,20 @@ fun ChatScreen(
             onPresenceChange = { bottomActionsPresent = it }
         )
         if (generating) {
-            // Inset from the circular edge and leave the bottom-centre jump target free.
+            // Both buttons live outside the scrolling viewport. Keep the round
+            // pair inside the lower chord and the rectangular stop above system UI.
             Box(
-                Modifier.align(BiasAlignment(0.60f, 0.59f))
-                    .size(44.dp).clip(CircleShape)
+                Modifier.align(if (round) Alignment.BottomCenter else Alignment.BottomEnd)
+                    .padding(bottom = stopInset, end = if (round) 0.dp else 16.dp)
+                    .offset(x = if (round) 23.dp else 0.dp)
+                    .size(stopSize).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.errorContainer)
                     .hapticTap().clickable(role = Role.Button, onClick = onStop)
                     .testTag("chat-floating-stop"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Stop, contentDescription = tr("停止"),
-                    tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(24.dp))
+                    tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(if (round) 18.dp else 24.dp))
             }
         }
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
@@ -544,7 +598,8 @@ fun ChatScreen(
         if (jumpAvailable && !bottomActionsPresent && jumpAlpha > 0.02f) {
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = if (generating) stopInset + (stopSize - 25.dp) / 2 else 12.dp)
+                    .offset(x = if (generating && round) (-23).dp else 0.dp)
                     .requiredSize(25.dp)
                     .graphicsLayer {
                         alpha = jumpAlpha
@@ -594,6 +649,7 @@ fun ChatScreen(
                             }
                             if (up != null && !longPressed) {
                                 scope.launch {
+                                    reading = true
                                     state.animateScrollToItem(bottomIndex)
                                     pendingBelow = 0
                                 }
@@ -637,6 +693,7 @@ fun ChatScreen(
             onRetry = { timelineRetry++ },
             onLoadOlderMessages = onLoadOlderMessages,
             onSelect = { id ->
+                reading = true
                 val index = chatTimelineIndex(chatItems, id, hasOlderMessages)
                 timeline.targetState = false
                 if (index != null) {
@@ -669,6 +726,7 @@ fun ChatScreen(
         },
         onSend = { text, attachments ->
             cancelRecording()
+            reading = false
             sentAfterId = lastId.orEmpty()
             showInput = false
             clearDraftAfterInputExit = true

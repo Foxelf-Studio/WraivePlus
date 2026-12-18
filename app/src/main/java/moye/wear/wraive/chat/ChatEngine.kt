@@ -11,7 +11,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,15 +60,20 @@ class ChatEngine(
     private val _generatingConversationIds = MutableStateFlow<Set<String>>(emptySet())
     val generatingConversationIds: StateFlow<Set<String>> = _generatingConversationIds
 
-    fun observeMessages(conversationId: String, limit: Int? = null): Flow<List<ChatMessage>> = combine(
-        repository.observeMessages(conversationId, limit),
+    fun observeMessages(conversationId: String, limit: Int? = null): Flow<List<ChatMessage>> = combineTransform(
+        repository.observeMessagePages(conversationId, limit),
         _temporaryMessages,
         _activeMessages
-    ) { stored, temporary, active ->
+    ) { (revision, stored), temporary, active ->
+        // A write invalidates the database page before the streaming overlay is
+        // removed. Never emit the old page alone in that gap: doing so disposes
+        // the row the user is reading and loses its LazyColumn anchor.
+        if (conversationId !in temporary && !repository.isCurrentMessagePage(revision)) return@combineTransform
         val source = temporary[conversationId] ?: stored
         val base = limit?.let { source.takeLast(it) } ?: source
-        val current = active[conversationId] ?: return@combine base
-        base.filterNot { it.id == current.id } + current
+        val current = active[conversationId]
+        val merged = if (current == null) base else base.filterNot { it.id == current.id } + current
+        emit(if (limit == null) merged else merged.takeLast(limit))
     }
 
     fun cachedMessages(conversationId: String, limit: Int): List<ChatMessage>? {

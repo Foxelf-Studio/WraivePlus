@@ -19,18 +19,13 @@ class ChatMessageItemsTest {
     }
 
     @Test
-    fun streamingKeepsCompletedChunkKeysAndTextStable() {
+    fun growingReasoningKeepsOneStableOuterRow() {
         val message = ChatMessage(id = "reply", conversationId = "chat", role = MessageRole.ASSISTANT,
             reasoning = "逐段核对信息。\n".repeat(500), content = "结论")
-        val before = chatMessageItems(listOf(message), listOf(message.id), true)
-        val after = chatMessageItems(listOf(message.copy(reasoning = message.reasoning + "继续生成。".repeat(200))),
-            listOf(message.id), true)
-        before.filter { it.part == MessagePart.REASONING }.dropLast(1).forEach { chunk ->
-            assertEquals(chunk.reasoningText, after.single { it.key == chunk.key }.reasoningText)
-        }
-        assertEquals(message.id, after.first().key)
-        assertEquals(after.size, after.map { it.key }.distinct().size)
-        assertEquals(MessagePart.FOOTER, after.last().part)
+        val before = chatMessageItems(listOf(message))
+        val after = chatMessageItems(listOf(message.copy(reasoning = message.reasoning + "继续生成。".repeat(200))))
+        assertEquals(before.map { it.key }, after.map { it.key })
+        assertEquals(MessagePart.FULL, after.single().part)
         assertEquals("结论", after.last().message.content)
     }
 
@@ -38,7 +33,7 @@ class ChatMessageItemsTest {
     fun longBodyChunksKeepOriginalMessageForActionsAndStableMessageKey() {
         val text = (1..80).joinToString("\n\n") { "段落 $it " + "正文中文和标点。".repeat(30) }
         val message = ChatMessage(id = "long", conversationId = "chat", role = MessageRole.ASSISTANT, content = text)
-        val items = chatMessageItems(listOf(message), emptyList(), false)
+        val items = chatMessageItems(listOf(message), markdownEnabled = false)
         assertTrue(items.size > 1)
         assertEquals("long", items.first().key)
         assertEquals(MessagePart.BODY_FIRST, items.first().part)
@@ -46,7 +41,7 @@ class ChatMessageItemsTest {
         assertEquals(text, items.joinToString("") { requireNotNull(it.bodyText) })
         assertTrue(items.all { it.message === message })
         assertEquals(items.size, items.map { it.key }.distinct().size)
-        val grown = chatMessageItems(listOf(message.copy(content = text + "\n\n继续生成。".repeat(50))), emptyList(), false)
+        val grown = chatMessageItems(listOf(message.copy(content = text + "\n\n继续生成。".repeat(50))), markdownEnabled = false)
         items.dropLast(2).forEach { item -> assertEquals(item.bodyText, grown.single { it.key == item.key }.bodyText) }
     }
 
@@ -54,8 +49,8 @@ class ChatMessageItemsTest {
     fun expandedReasoningAndChunkedBodyHaveOneMessageHeaderAndDistinctKeys() {
         val message = ChatMessage(id = "long", conversationId = "chat", role = MessageRole.ASSISTANT,
             reasoning = "思考\n".repeat(300), content = "正文段落。".repeat(200) + "\n\n" + "第二段。".repeat(200) + "\n\n" + "最后段。".repeat(1000))
-        val items = chatMessageItems(listOf(message), listOf(message.id), true)
-        assertEquals(MessagePart.HEADER, items.first().part)
+        val items = chatMessageItems(listOf(message))
+        assertEquals(MessagePart.BODY_FIRST, items.first().part)
         assertEquals("long", items.first().key)
         assertEquals(items.size, items.map { it.key }.distinct().size)
         assertEquals(message.content, items.filter { it.bodyText != null }.joinToString("") { it.bodyText.orEmpty() })

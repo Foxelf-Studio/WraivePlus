@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +80,7 @@ private sealed interface ChatTimelineEntry {
     data class Round(val message: ChatMessage) : ChatTimelineEntry { override val key = "round-${message.id}" }
 }
 
-// Work in rendered item order: expanded reasoning may use several rows for one message.
+// A single long body may occupy several rows.
 internal fun chatTimelineIndex(items: List<ChatMessageItem>, id: String, hasOlder: Boolean): Int? {
     val index = items.indexOfFirst { it.key == id }
     return if (index >= 0) index + 1 + (if (hasOlder) 1 else 0) else null
@@ -247,7 +248,18 @@ internal fun ChatTimelineOverlay(
                             }
                         }
                     }
-                    val listState = rememberLazyListState()
+                    // Open on the latest prompt. Stable row keys then preserve the
+                    // reading position when an older page is prepended.
+                    val newest = timelineEntries.lastIndex + listOf(hasOlderMessages, loading, loadError).count { it }
+                    val listState = rememberLazyListState(initialFirstVisibleItemIndex =
+                        if (rounds.isEmpty()) 0 else newest)
+                    var positioned by remember { mutableStateOf(rounds.isNotEmpty()) }
+                    LaunchedEffect(rounds.isNotEmpty()) {
+                        if (!positioned && rounds.isNotEmpty()) {
+                            positioned = true
+                            listState.requestScrollToItem(newest)
+                        }
+                    }
                     val focusRequester = remember { FocusRequester() }
                     // Re-enable the action after the next page arrives, without reacting to streamed replies.
                     var loadRequested by remember(messages.firstOrNull()?.id, hasOlderMessages) { mutableStateOf(false) }

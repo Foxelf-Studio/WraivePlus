@@ -14,7 +14,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.wear.compose.material3.AppScaffold
 import androidx.compose.ui.unit.dp
@@ -26,8 +25,8 @@ import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
 import moye.wear.wraive.model.TranscriptionConfig
-import moye.wear.wraive.ui.components.MessagePart
-import moye.wear.wraive.ui.components.chatMessageItems
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import moye.wear.wraive.ui.screens.ChatScreen
 import moye.wear.wraive.ui.theme.WraiveTheme
 import org.junit.Assert.assertEquals
@@ -141,7 +140,7 @@ class MessageReasoningUiTest {
     }
 
     @Test
-    fun longReasoningLoadsOnScrollAndPreservesPositionAfterJump() {
+    fun longReasoningScrollsInsideBoundedPanelAndKeepsOuterListStable() {
         reply.value = reply.value.copy(
             content = "", reasoning = "先核对信息。\n".repeat(1_500) + "思考末尾标记", status = MessageStatus.STREAMING
         )
@@ -149,36 +148,19 @@ class MessageReasoningUiTest {
         header().performClick()
         compose.onNodeWithTag("chat-list").performScrollToIndex(1)
         compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true).assertDoesNotExist()
-        val chunks = chatMessageItems(listOf(reply.value), listOf("reply"), true, markdownEnabled = false)
-        assertEquals(MessagePart.HEADER, chunks.first().part)
-        assertEquals(MessagePart.FOOTER, chunks.last().part)
-        assertTrue("Full reasoning must remain split into outer list items", chunks.count { it.part == MessagePart.REASONING } > 10)
-        compose.runOnIdle { assertEquals(chunks.size + 2, list.layoutInfo.totalItemsCount) }
-        val firstChunk = chunks.first { it.part == MessagePart.REASONING }
-        compose.onNodeWithTag("chat-list").performScrollToIndex(2)
-        compose.onNodeWithTag("message-${firstChunk.key}", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("思考末尾标记", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("chat-jump-to-bottom").performClick()
-        compose.onNodeWithText("思考末尾标记", substring = true).assertIsDisplayed()
-        val reading = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+        val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
+        val bounds = panel.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("reasoning-scrollbar", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(3, list.layoutInfo.totalItemsCount) }
+        compose.onNodeWithText("思考末尾标记", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        val before = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+        panel.performScrollToNode(hasText("思考末尾标记", substring = true))
+        assertTrue(panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0)
         compose.runOnIdle { reply.value = reply.value.copy(reasoning = reply.value.reasoning + "\n继续分析。".repeat(100)) }
-        compose.waitUntil(5_000) { list.canScrollForward }
-        compose.runOnIdle { assertEquals(reading, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
-        compose.onNodeWithTag("chat-floating-stop").assertIsDisplayed()
-        val before = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
-            .config[SemanticsProperties.VerticalScrollAxisRange].value()
-        compose.onNodeWithTag("chat-list").performRotaryScrollInput {
-            repeat(6) {
-                rotateToScrollVertically(-48f)
-                advanceEventTime(16)
-            }
-        }
-        compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        val after = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
-            .config[SemanticsProperties.VerticalScrollAxisRange].value()
-        assertTrue("The crown must scroll the expanded reasoning toward older content", after < before)
-        compose.onNodeWithTag("chat-list").performScrollToIndex(1)
+        assertEquals(bounds, panel.fetchSemanticsNode().boundsInRoot)
+        compose.runOnIdle { assertEquals(before, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+        compose.onNodeWithTag("chat-floating-stop").assertIsDisplayed()
         header().performClick()
         compose.runOnIdle { assertEquals("Collapsing restores one FULL item", 3, list.layoutInfo.totalItemsCount) }
     }

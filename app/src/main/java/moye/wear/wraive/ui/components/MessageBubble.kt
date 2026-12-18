@@ -73,6 +73,7 @@ import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.MessageRole
 import moye.wear.wraive.model.MessageStatus
 import moye.wear.wraive.ui.theme.isLightScheme
+import moye.wear.wraive.ui.theme.LocalScreenRound
 import moye.wear.wraive.ui.theme.linkColor
 import moye.wear.wraive.ui.tr
 import java.text.DateFormat
@@ -88,7 +89,6 @@ internal fun MessageBubble(
     onReasoningToggle: () -> Unit,
     reasoningExpanded: Boolean,
     part: MessagePart = MessagePart.FULL,
-    reasoningText: String = "",
     assistantName: String = "",
     bodyText: String? = null,
     bodyHasHeader: Boolean = false,
@@ -96,17 +96,6 @@ internal fun MessageBubble(
     tablePage: LargeTablePage? = null,
     tableScrollState: ScrollState? = null
 ) {
-    if (part == MessagePart.REASONING) {
-        SelectionContainer(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-            Text(
-                text = reasoningText.removeSuffix("\n"),
-                modifier = Modifier.padding(horizontal = 18.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        return
-    }
     if (message.role == MessageRole.TOOL) {
         ToolMessage(message, modifier)
         return
@@ -115,12 +104,12 @@ internal fun MessageBubble(
     val assistant = message.role == MessageRole.ASSISTANT
     val bodyPart = part in listOf(MessagePart.BODY_FIRST, MessagePart.BODY, MessagePart.BODY_LAST,
         MessagePart.TABLE_FIRST, MessagePart.TABLE, MessagePart.TABLE_LAST)
-    val startsBubble = part == MessagePart.FULL || part == MessagePart.HEADER ||
-        ((part == MessagePart.BODY_FIRST || part == MessagePart.TABLE_FIRST) && !bodyHasHeader)
-    val endsBubble = part == MessagePart.FULL || part == MessagePart.FOOTER ||
-        part == MessagePart.BODY_LAST || part == MessagePart.TABLE_LAST ||
-        (part == MessagePart.FULL && bodyText != null && !bodyHasFooter)
+    val startsBubble = !bodyHasHeader
+    val endsBubble = !bodyHasFooter
     val shownContent = bodyText ?: message.content
+    val compact = LocalScreenRound.current && assistant && message.status == MessageStatus.STREAMING &&
+        message.content.isBlank()
+    val verticalPadding = if (compact) 6.dp else 12.dp
     val container = when {
         mine -> MaterialTheme.colorScheme.primaryContainer
         assistant -> MaterialTheme.colorScheme.surfaceContainerLow
@@ -132,8 +121,6 @@ internal fun MessageBubble(
         MaterialTheme.colorScheme.onSurface
     }
     val shape = when (part) {
-        MessagePart.HEADER -> MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
-        MessagePart.FOOTER -> MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
         MessagePart.BODY_FIRST -> if (startsBubble) MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)) else RoundedCornerShape(0.dp)
         MessagePart.BODY -> RoundedCornerShape(0.dp)
         MessagePart.BODY_LAST -> MaterialTheme.shapes.large.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
@@ -174,9 +161,9 @@ internal fun MessageBubble(
                     }
                 }, onLongClick = onLongClick)
                 .padding(start = 14.dp, end = 14.dp,
-                    top = if (bodyPart && !startsBubble) 0.dp else if (part == MessagePart.FOOTER) 10.dp else 12.dp,
-                    bottom = if (bodyPart && !endsBubble) 0.dp else if (part == MessagePart.HEADER) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (assistant) 10.dp else 6.dp)
+                    top = if (bodyPart && !startsBubble) 0.dp else verticalPadding,
+                    bottom = if (bodyPart && !endsBubble) 0.dp else verticalPadding),
+            verticalArrangement = Arrangement.spacedBy(if (assistant && !compact) 10.dp else 6.dp)
         ) {
             if (assistant && startsBubble) {
                 Row(
@@ -214,14 +201,20 @@ internal fun MessageBubble(
             val autoReasoningPreview = assistant && part == MessagePart.FULL && showReasoning && !reasoningExpanded &&
                 message.reasoning.isNotBlank() && message.status == MessageStatus.STREAMING && message.content.isBlank()
             if (assistant && startsBubble && showReasoning && message.reasoning.isNotBlank()) {
+                var reveal by remember(message.id) { mutableStateOf(false) }
                 ReasoningButton(
                     thinking = message.status == MessageStatus.STREAMING && message.content.isBlank(),
                     expanded = reasoningExpanded,
                     elapsedMs = message.reasoningMs,
                     messageId = message.id,
-                    onToggle = onReasoningToggle
+                    onToggle = {
+                        reveal = !reasoningExpanded
+                        onReasoningToggle()
+                    }
                 )
-                if (autoReasoningPreview) {
+                if (reasoningExpanded) {
+                    ExpandedReasoning(message.reasoning, reveal)
+                } else if (autoReasoningPreview) {
                     ReasoningStreamPanel(message.reasoning)
                 }
             } else if (!assistant && showReasoning && message.reasoning.isNotBlank()) {
@@ -230,15 +223,7 @@ internal fun MessageBubble(
                     style = MaterialTheme.typography.labelSmall,
                     color = contentColor.copy(alpha = 0.68f)
                 )
-                if (reasoningExpanded) {
-                    SelectionContainer {
-                        Text(
-                            text = message.reasoning,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = contentColor.copy(alpha = 0.78f)
-                        )
-                    }
-                }
+                if (reasoningExpanded) ExpandedReasoning(message.reasoning)
             }
             if (tablePage != null) {
                 val tableScroll = tableScrollState ?: rememberScrollState()
@@ -249,7 +234,7 @@ internal fun MessageBubble(
                     showScrollHint = tablePage.last,
                     scrollState = tableScroll
                 )
-            } else if (part != MessagePart.HEADER && shownContent.isNotBlank()) {
+            } else if (shownContent.isNotBlank()) {
                 if (markdownEnabled) {
                     // The native TextView is already selectable; wrapping it in SelectionContainer
                     // adds a second selection layer and slows scrolling.

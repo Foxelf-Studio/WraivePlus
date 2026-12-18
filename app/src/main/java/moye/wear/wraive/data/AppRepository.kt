@@ -140,7 +140,16 @@ class AppRepository(
             ?.messages
             ?.takeLast(limit)
 
-    fun observeMessages(conversationId: String, limit: Int? = null) = messageRevision.map {
+    fun observeMessages(conversationId: String, limit: Int? = null) =
+        observeMessagePages(conversationId, limit).map { it.second }
+
+    internal fun isCurrentMessagePage(revision: Long) = messageRevision.value == revision
+
+    internal fun observeMessagePages(conversationId: String, limit: Int?) = messageRevision.map { revision ->
+        revision to loadMessagePage(conversationId, limit)
+    }
+
+    private suspend fun loadMessagePage(conversationId: String, limit: Int?): List<ChatMessage> =
         if (limit == null) {
             withContext(Dispatchers.IO) {
                 messageLock.withLock {
@@ -199,7 +208,6 @@ class AppRepository(
                 }
             }
         }
-    }
 
     suspend fun upsertProvider(provider: ProviderConfig) = withContext(Dispatchers.IO) {
         secrets.put(SECRET_PROVIDER, provider.id, provider.availableApiKeys().joinToString("\n"))

@@ -1,6 +1,17 @@
 package moye.wear.wraive.ui.components
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -45,7 +56,54 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** A bounded, passive preview; full reasoning continues to use the outer chat list. */
+/** Keep the outer message key and height stable even for very long explanations. */
+@Composable
+internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false) {
+    val chunks = remember(reasoning) { splitReasoning(reasoning) }
+    val list = rememberLazyListState()
+    val scheme = MaterialTheme.colorScheme
+    val lineHeight = MaterialTheme.typography.bodySmall.lineHeight
+    val line = with(LocalDensity.current) { if (lineHeight.isSp) lineHeight.toDp() else 16.dp }
+    val maxHeight = if (LocalScreenRound.current) minOf(60.dp, line * 4) else minOf(180.dp, line * 8)
+    val requester = remember { BringIntoViewRequester() }
+    // Reveal the inner scroll area once when opened, never on incoming deltas.
+    LaunchedEffect(requester) { if (reveal) requester.bringIntoView() }
+    Box(Modifier.fillMaxWidth().padding(horizontal = if (LocalScreenRound.current) 10.dp else 0.dp)
+        .bringIntoViewRequester(requester).clip(RoundedCornerShape(12.dp))
+        .background(scheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight)
+                .padding(end = 8.dp).testTag("reasoning-scroll")
+        ) {
+            items(chunks.size) { index ->
+                SelectionContainer {
+                    Text(chunks[index].removeSuffix("\n"), style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant)
+                }
+            }
+        }
+        Canvas(Modifier.matchParentSize().wrapContentWidth(Alignment.End).width(3.dp)
+            .testTag("reasoning-scrollbar")) {
+            if (!list.canScrollForward && !list.canScrollBackward) return@Canvas
+            val info = list.layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull() ?: return@Canvas
+            val last = info.visibleItemsInfo.last()
+            val start = first.index + list.firstVisibleItemScrollOffset.toFloat() / first.size.coerceAtLeast(1)
+            val end = last.index + ((info.viewportEndOffset - last.offset).toFloat() /
+                last.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val visible = (end - start).coerceAtLeast(0f)
+            val total = info.totalItemsCount.coerceAtLeast(1)
+            val thumb = (size.height * visible / total).coerceIn(min(10.dp.toPx(), size.height), size.height)
+            val top = (size.height - thumb) * (start / (total - visible).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+            drawRect(scheme.outlineVariant)
+            drawRect(scheme.primary, topLeft = Offset(0f, top),
+                size = androidx.compose.ui.geometry.Size(size.width, thumb))
+        }
+    }
+}
+
+/** Passive preview with a bounded text window. */
 @Composable
 internal fun ReasoningStreamPanel(reasoning: String, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
@@ -65,19 +123,20 @@ internal fun ReasoningStreamPanel(reasoning: String, modifier: Modifier = Modifi
     val textWindow = remember { ReasoningPreviewWindow() }
     val tail = remember(reasoning) { textWindow.update(reasoning) }
     var bounds by remember { mutableStateOf<Rect?>(null) }
-    var slideRequest by remember { mutableStateOf(0 to 0f) }
-    val slide = remember { Animatable(0f) }
+    var slideRequest by remember { mutableIntStateOf(0) }
+    var slide by remember { mutableFloatStateOf(0f) }
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val barColor = MaterialTheme.colorScheme.outlineVariant
     val marginPx = with(density) { 4.dp.toPx() }
     val timelineInsetPx = with(density) { 12.dp.toPx() }
 
     LaunchedEffect(slideRequest, reduceMotion) {
-        if (reduceMotion) {
-            slide.snapTo(0f)
-        } else if (slideRequest.first > 0) {
-            slide.snapTo(slideRequest.second)
-            slide.animateTo(0f, tween(140))
+        if (reduceMotion) slide = 0f
+        else if (slide > 0f) {
+            val request = slideRequest
+            animate(slide, 0f, animationSpec = tween(140, easing = LinearOutSlowInEasing)) { value, _ ->
+                if (request == slideRequest) slide = value
+            }
         }
     }
 
@@ -119,15 +178,23 @@ internal fun ReasoningStreamPanel(reasoning: String, modifier: Modifier = Modifi
                 modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
                     .padding(start = 10.dp)
                     .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                    .graphicsLayer { translationY = slide.value }
+                    .graphicsLayer { translationY = slide }
                     .testTag("reasoning-stream-text")
                     .clearAndSetSemantics { },
                 style = style.copy(lineHeight = lineHeight),
                 color = textColor,
                 onTextLayout = { layout ->
                     val growth = textWindow.measured(layout)
-                    if (growth >= linePx * 0.8f) {
-                        slideRequest = (slideRequest.first + 1) to min(growth, rows * linePx)
+                    // Offset in the measurement frame so the new line cannot flash
+                    // at its destination before the animation starts. Animate only
+                    // overflow, carrying unfinished movement across burst updates.
+                    val overflow = (layout.size.height - rows * linePx).coerceAtLeast(0f)
+                    if (!reduceMotion && growth >= linePx * 0.8f && overflow > 0f) {
+                        slide = min(slide + growth, min(overflow, rows * linePx))
+                        slideRequest++
+                    } else if ((growth < 0 || overflow == 0f) && slide > 0f) {
+                        slide = 0f
+                        slideRequest++
                     }
                 }
             )

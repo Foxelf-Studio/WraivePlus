@@ -50,6 +50,59 @@ class ChatBottomControlsTest {
         checkControlTransition(generating = true)
     }
 
+    @Test
+    @Config(qualifiers = "w224dp-h224dp-round-mdpi")
+    fun roundWaitingAndThinkingAreCentredAboveControls() = checkThinkingPosition(true)
+
+    @Test
+    @Config(qualifiers = "w192dp-h192dp-round-mdpi")
+    fun smallRoundDisplayKeepsPreviewClearOfStop() = checkThinkingPosition(true)
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-notround-mdpi")
+    fun rectangularWaitingAndThinkingAlignWithBottomControls() = checkThinkingPosition(false)
+
+    private fun checkThinkingPosition(round: Boolean) {
+        val conversation = Conversation(id = "position", assistantId = "assistant")
+        val prompt = ChatMessage(id = "prompt", conversationId = conversation.id, role = MessageRole.USER,
+            content = "解释一下这个公式")
+        val reply = mutableStateOf(ChatMessage(id = "reply", conversationId = conversation.id,
+            role = MessageRole.ASSISTANT, content = "", status = MessageStatus.STREAMING))
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
+                AppScaffold {
+                    ChatScreen(conversation, listOf(prompt, reply.value), emptyList(), true, true, false,
+                        autoFocusInput = false, readAttachment = { emptyList() }, transcriptionConfig = TranscriptionConfig(),
+                        startRecording = {}, stopAndTranscribe = { "" }, cancelRecording = {}, onSend = { _, _ -> },
+                        onStop = {}, onMessageActions = {}, draftStore = DraftStore(compose.activity, Gson()))
+                }
+            }
+        }
+        val width = compose.activity.resources.configuration.screenWidthDp
+        fun checkPosition(stage: String) {
+            compose.waitForIdle()
+            save("$width-$stage.png")
+            val viewport = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
+            val stop = compose.onNodeWithTag("chat-floating-stop").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val bubble = compose.onNodeWithTag("message-reply").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$stage: $stop overlaps $bubble", bubble.bottom <= stop.top)
+            if (round) {
+                assertEquals("$stage: $bubble vs $viewport", viewport.center.y, bubble.center.y, 12f)
+                assertTrue((stop.center - viewport.center).getDistance() + stop.width / 2 <= viewport.width / 2)
+            } else {
+                assertTrue(stop.right >= viewport.right - 20f)
+                assertTrue(stop.bottom >= viewport.bottom - 36f)
+                assertTrue(stop.top - bubble.bottom <= 10f)
+            }
+        }
+        checkPosition("waiting")
+        compose.runOnIdle { reply.value = reply.value.copy(reasoning = "先确定三角形三个顶点的位置，再检查边长和面积之间的关系。".repeat(8)) }
+        checkPosition("thinking")
+        compose.onNodeWithTag("reasoning-header-reply").performClick()
+        compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true).assertIsDisplayed()
+        save("$width-expanded.png")
+    }
+
     private fun checkControlTransition(generating: Boolean) {
         val conversation = Conversation(id = "bottom-controls-$generating", assistantId = "assistant", title = "按钮回归")
         val message = mutableStateOf(ChatMessage(
@@ -193,7 +246,7 @@ class ChatBottomControlsTest {
         assertPillsVisible()
         val row = compose.onNodeWithTag("chat-bottom-control-row").fetchSemanticsNode().boundsInRoot
         val footer = compose.onNodeWithTag("chat-bottom").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val lastItem = chatMessageItems(listOf(message), emptyList(), true, markdownEnabled = false).last()
+        val lastItem = chatMessageItems(listOf(message), markdownEnabled = false).last()
         val body = compose.onNodeWithTag("message-${lastItem.key}").assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
         val density = compose.activity.resources.displayMetrics.density
