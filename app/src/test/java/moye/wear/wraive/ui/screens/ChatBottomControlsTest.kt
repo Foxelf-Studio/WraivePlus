@@ -46,7 +46,7 @@ class ChatBottomControlsTest {
     }
 
     @Test
-    fun streamingStopCollapsesNaturallyAndNewTokensDoNotInterruptReading() {
+    fun floatingStopStaysVisibleAndNewTokensDoNotInterruptReading() {
         checkControlTransition(generating = true)
     }
 
@@ -57,6 +57,7 @@ class ChatBottomControlsTest {
             content = "阅读这条消息时，底部控件应自然收起。\n".repeat(80),
             status = if (generating) MessageStatus.STREAMING else MessageStatus.COMPLETE
         ))
+        var stops = 0
         lateinit var list: LazyListState
         compose.setContent {
             WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
@@ -67,61 +68,57 @@ class ChatBottomControlsTest {
                         autoFocusInput = false, readAttachment = { emptyList() },
                         transcriptionConfig = TranscriptionConfig(), startRecording = {},
                         stopAndTranscribe = { "" }, cancelRecording = {}, onSend = { _, _ -> },
-                        onStop = {}, onMessageActions = {},
+                        onStop = { stops++ }, onMessageActions = {},
                         draftStore = DraftStore(compose.activity, Gson()), listState = list
                     )
                 }
             }
         }
         compose.waitForIdle()
-        val initialHeight = controlHeight()
-        assertTrue("The fixture must begin with a visible bottom control", initialHeight > 20f)
-        if (!generating) assertPillsAboveLatest(message.value)
         compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
-        save("${generating}-at-bottom.png")
+        save("$generating-at-bottom.png")
         if (generating) {
-            compose.runOnIdle { message.value = message.value.copy(content = message.value.content + "跟随生成。\n".repeat(8)) }
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(500)
-            compose.waitForIdle()
-            save("true-follow-growth.png")
-            assertTrue("Following token growth must keep the stop control visible: forward=${list.canScrollForward}, index=${list.firstVisibleItemIndex}, offset=${list.firstVisibleItemScrollOffset}, items=${list.layoutInfo.visibleItemsInfo.map { Triple(it.index, it.offset, it.size) }}, viewport=${list.layoutInfo.viewportEndOffset}", controlHeight() > 0f)
-            compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
-        }
-
-        // Exceed touch slop while the scaffold's edge slot remains partly open.
-        // The stop button shrinks; the overlay pills keep their full touch height.
-        drag(25f)
-        compose.runOnIdle { assertTrue("The fixture must have actually scrolled away from the precise bottom", list.canScrollForward) }
-        val partialHeight = controlHeight()
-        assertTrue("Small scroll must leave some bottom control visible: initial=$initialHeight, current=$partialHeight", partialHeight > 0f)
-        if (generating) {
-            assertTrue("The stop control must shrink naturally with scrolling", partialHeight < initialHeight)
-        } else {
-            assertPillsVisible()
-        }
-        compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
-        save("${generating}-partial-scroll.png")
-
-        if (generating) {
-            drag(110f)
-        } else {
-            compose.mainClock.autoAdvance = false
-            try {
-                drag(110f)
-                // Sample the real exit and following jump fade frame by frame.
-                // Even an outgoing pill must prevent a second visible/hittable control.
-                repeat(40) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                    assertPillsAndJumpDoNotCoexist()
-                }
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
+            val stop = compose.onNodeWithTag("chat-floating-stop")
+            val bounds = stop.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
             assertPillsAbsent()
+            repeat(2) {
+                val before = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+                compose.runOnIdle { message.value = message.value.copy(content = message.value.content + "新增内容。\n".repeat(8)) }
+                compose.waitForIdle()
+                assertEquals(before, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+                drag(100f)
+                assertEquals(bounds, stop.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+                val jump = compose.onNodeWithTag("chat-jump-to-bottom").assertIsDisplayed()
+                assertTrue(!bounds.overlaps(jump.fetchSemanticsNode().boundsInRoot))
+                save("true-reading.png")
+                jump.performClick()
+                compose.waitForIdle()
+                assertTrue(!list.canScrollForward)
+                assertEquals(bounds, stop.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+            }
+            stop.performClick()
+            compose.runOnIdle { assertEquals(1, stops) }
+            return
         }
-        assertEquals("The bottom control must fully collapse", 0f, controlHeight(), 0.1f)
+        compose.onNodeWithTag("chat-floating-stop").assertDoesNotExist()
+        assertPillsAboveLatest(message.value)
+        drag(25f)
+        compose.runOnIdle { assertTrue(list.canScrollForward) }
+        assertPillsVisible()
+        compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
+        save("false-partial-scroll.png")
+        compose.mainClock.autoAdvance = false
+        try {
+            drag(110f)
+            repeat(40) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                assertPillsAndJumpDoNotCoexist()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        assertPillsAbsent()
         compose.onNodeWithTag("chat-jump-to-bottom").assertIsDisplayed()
         save("${generating}-jump-visible.png")
         val index = list.firstVisibleItemIndex
@@ -134,17 +131,9 @@ class ChatBottomControlsTest {
 
         compose.onNodeWithTag("chat-jump-to-bottom").performClick()
         compose.waitForIdle()
-        assertTrue("Jump must restore the bottom control", controlHeight() > 0f)
-        if (!generating) assertPillsAboveLatest(message.value)
+        assertPillsAboveLatest(message.value)
         compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
         compose.runOnIdle { assertTrue("Jump must reach the latest content", !list.canScrollForward) }
-        if (generating) {
-            compose.runOnIdle { message.value = message.value.copy(content = message.value.content + "恢复跟随。\n".repeat(8)) }
-            compose.waitForIdle()
-            assertTrue("Jump must restore following new token growth", controlHeight() > 0f)
-            compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
-            compose.runOnIdle { assertTrue("Following must reach the new bottom", !list.canScrollForward) }
-        }
 
         // Repeat in reverse: returning controls must remove the old jump hit area.
         drag(110f)
@@ -156,12 +145,9 @@ class ChatBottomControlsTest {
             // must disappear as soon as the edge control starts coming back.
             compose.mainClock.advanceTimeBy(32)
             compose.waitForIdle()
-            assertTrue("Returning toward the bottom must reveal the edge button", controlHeight() > 0f)
             compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
-            if (!generating) {
-                compose.onNodeWithTag("chat-bottom-control-row").assertExists()
-                assertPillsAndJumpDoNotCoexist()
-            }
+            compose.onNodeWithTag("chat-bottom-control-row").assertExists()
+            assertPillsAndJumpDoNotCoexist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -177,9 +163,6 @@ class ChatBottomControlsTest {
         }
         compose.waitForIdle()
     }
-
-    private fun controlHeight(): Float = compose.onNodeWithTag("chat-bottom-control", useUnmergedTree = true)
-        .fetchSemanticsNode().boundsInRoot.height
 
     private fun assertPillsVisible() {
         val density = compose.activity.resources.displayMetrics.density

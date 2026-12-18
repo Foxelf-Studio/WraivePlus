@@ -220,7 +220,6 @@ fun AboutScreen(httpClient: OkHttpClient) {
         item(key = "changelog-history") {
             WearActionButton(
                 label = "查看更新历史",
-                secondary = appReleaseNotes.joinToString(" · ") { "v${it.version}" },
                 icon = Icons.Default.History,
                 onClick = { showChangelog = true }
             )

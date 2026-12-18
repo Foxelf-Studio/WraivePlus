@@ -113,38 +113,6 @@ fun AppNavigation(graph: AppGraph) {
         navController.popBackStack()
     }
     val generating by graph.chatEngine.generatingConversationIds.collectAsStateWithLifecycle()
-    // Balance card follows the assistant of the most recent conversation.
-    val balanceAssistant = remember(conversations, assistants) {
-        val latest = conversations.filterNot { it.archived }.maxByOrNull { it.updatedAt }
-        assistants.firstOrNull { it.id == latest?.assistantId } ?: assistants.firstOrNull()
-    }
-    val balanceProvider = remember(balanceAssistant, models, providers, preferences.balanceProviderId) {
-        val pinned = providers.firstOrNull {
-            it.enabled && it.id == preferences.balanceProviderId
-        }
-        if (pinned != null) {
-            pinned
-        } else {
-            val ref = balanceAssistant?.model
-            val model = ref?.let { value ->
-                models.firstOrNull { it.id == value.modelId && it.providerId == value.providerId }
-                    ?: models.firstOrNull { it.id == value.modelId }
-            }
-            model?.let { value -> providers.firstOrNull { it.id == value.providerId } }
-        }
-    }
-    var balanceState by remember { mutableStateOf<BalanceState>(BalanceState.Idle) }
-    val refreshBalance: () -> Unit = {
-        val provider = balanceProvider
-        if (provider == null) {
-            balanceState = BalanceState.Idle
-        } else {
-            scope.launch {
-                balanceState = BalanceState.Loading
-                balanceState = BalanceClient.query(provider)
-            }
-        }
-    }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     LaunchedEffect(Unit) {
         val prefs = graph.preferences.preferences.value
@@ -313,9 +281,19 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             composable(Routes.MENU) {
-                // The balance card only lives in this menu. Refresh on every entry and
-                // whenever the selected provider changes while the menu is open.
-                LaunchedEffect(balanceProvider?.id) { refreshBalance() }
+                // Read state inside the destination. The navigation graph retains its builder.
+                val selectedId = preferences.balanceProviderId
+                val balanceProvider = remember(selectedId, conversations, assistants, models, providers) {
+                    providers.firstOrNull { it.enabled && it.id == selectedId } ?: run {
+                        val latest = conversations.filterNot { it.archived }.maxByOrNull { it.updatedAt }
+                        val assistant = assistants.firstOrNull { it.id == latest?.assistantId } ?: assistants.firstOrNull()
+                        val ref = assistant?.model
+                        val model = models.firstOrNull { it.id == ref?.modelId && it.providerId == ref.providerId }
+                            ?: models.firstOrNull { it.id == ref?.modelId }
+                        providers.firstOrNull { it.id == model?.providerId }
+                    }
+                }
+                val balance = rememberMenuBalance(balanceProvider)
                 MainMenuScreen(
                     onNewTemporaryConversation = { startConversation(true) },
                     onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
@@ -324,8 +302,8 @@ fun AppNavigation(graph: AppGraph) {
                     onOpenGlobalSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
                     onOpenTranslate = { navController.navigate(Routes.TRANSLATE) },
                     balanceProviderName = balanceProvider?.name,
-                    balanceState = balanceState,
-                    onRefreshBalance = refreshBalance,
+                    balanceState = balance.value,
+                    onRefreshBalance = balance.refresh,
                     providers = providers.filter { it.enabled },
                     selectedBalanceProviderId = balanceProvider?.id.orEmpty(),
                     onSelectBalanceProvider = { id ->
@@ -916,4 +894,19 @@ private object Routes {
 
 private fun Context.showError(error: Throwable) {
     Toast.makeText(this, error.message ?: error::class.java.simpleName, Toast.LENGTH_LONG).show()
+}
+
+internal data class MenuBalance(val value: BalanceState, val refresh: () -> Unit)
+
+@Composable
+internal fun rememberMenuBalance(
+    provider: ProviderConfig?,
+    query: suspend (ProviderConfig) -> BalanceState = BalanceClient::query
+): MenuBalance {
+    if (provider == null) return MenuBalance(BalanceState.Idle) {}
+    var refresh by remember(provider) { mutableIntStateOf(0) }
+    // Each request owns its own state, even if a previous blocking HTTP call returns late.
+    var result by remember(provider, refresh) { mutableStateOf<BalanceState>(BalanceState.Loading) }
+    LaunchedEffect(provider, refresh) { result = query(provider) }
+    return MenuBalance(result) { refresh++ }
 }

@@ -61,6 +61,10 @@ class FormulaRenderUiTest {
             spans.forEach { assertTrue(it.drawable.destination, it.drawable.hasResult()) }
             textViews(compose.activity.window.decorView).forEach { view ->
                 val text = view.text as? Spanned ?: return@forEach
+                if (formulas(view).isNotEmpty()) {
+                    assertTrue("The last line must fit after async formulas load",
+                        view.layout.height + view.compoundPaddingTop + view.compoundPaddingBottom <= view.height)
+                }
                 formulas(view).forEach { span ->
                     val start = text.getSpanStart(span)
                     val end = text.getSpanEnd(span)

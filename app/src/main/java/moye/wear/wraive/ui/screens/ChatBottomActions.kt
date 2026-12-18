@@ -38,7 +38,7 @@ import moye.wear.wraive.R
 import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.tr
 
-/** Separate pills keep their round ends even when ScreenScaffold collapses its edge slot. */
+/** The overlay animates independently of the chat list. */
 @Composable
 internal fun ChatBottomActions(
     visible: Boolean,

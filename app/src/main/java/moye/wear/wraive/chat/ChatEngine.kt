@@ -317,8 +317,8 @@ class ChatEngine(
                 currentCoroutineContext().ensureActive()
                 val messageId = UUID.randomUUID().toString()
                 val createdAt = maxOf(System.currentTimeMillis(), (history.lastOrNull()?.createdAt ?: 0) + 1)
-                var content = ""
-                var reasoning = ""
+                val content = StreamTextBuffer(80L)
+                val reasoning = StreamTextBuffer(150L)
                 var reasoningStartedAt = 0L
                 var reasoningEndedAt = 0L
                 var providerContent: ProviderMessageContent? = null
@@ -328,8 +328,8 @@ class ChatEngine(
                     id = messageId,
                     conversationId = originalConversation.id,
                     role = MessageRole.ASSISTANT,
-                    content = content,
-                    reasoning = reasoning,
+                    content = content.snapshot(),
+                    reasoning = reasoning.snapshot(),
                     reasoningMs = when {
                         reasoningStartedAt <= 0L -> 0L
                         reasoningEndedAt > 0L -> (reasoningEndedAt - reasoningStartedAt).coerceAtLeast(1L)
@@ -358,25 +358,35 @@ class ChatEngine(
                         reasoningOverride = originalConversation.reasoningOverride
                         )
                     ).collect { event ->
-                        when (event) {
+                        val now = SystemClock.elapsedRealtime()
+                        val publish = when (event) {
                             is StreamEvent.TextDelta -> {
                                 if (event.text.isNotEmpty() && reasoningStartedAt > 0L && reasoningEndedAt == 0L) {
-                                    reasoningEndedAt = SystemClock.elapsedRealtime()
+                                    reasoningEndedAt = now
                                 }
-                                content += event.text
+                                content.append(event.text, now)
                             }
                             is StreamEvent.ReasoningDelta -> if (!originalConversation.quickAsk && originalConversation.reasoningOverride != false) {
                                 if (event.text.isNotEmpty() && reasoningStartedAt == 0L) {
-                                    reasoningStartedAt = SystemClock.elapsedRealtime()
+                                    reasoningStartedAt = now
                                 }
-                                reasoning += event.text
+                                reasoning.append(event.text, now)
+                            } else false
+                            is StreamEvent.ToolDelta -> {
+                                mergeToolDelta(calls, event.call)
+                                true
                             }
-                            is StreamEvent.ToolDelta -> mergeToolDelta(calls, event.call)
-                            is StreamEvent.ProviderContent -> providerContent = event.content
-                            is StreamEvent.Usage -> usage = usage.merge(event.usage)
-                            StreamEvent.Completed -> Unit
+                            is StreamEvent.ProviderContent -> {
+                                providerContent = event.content
+                                false
+                            }
+                            is StreamEvent.Usage -> {
+                                usage = usage.merge(event.usage)
+                                false
+                            }
+                            StreamEvent.Completed -> false
                         }
-                        _activeMessages.value += originalConversation.id to active()
+                        if (publish) _activeMessages.value += originalConversation.id to active()
                     }
                 } finally {
                     if (reasoningStartedAt > 0L && reasoningEndedAt == 0L) {
@@ -393,7 +403,7 @@ class ChatEngine(
                 if (originalConversation.temporary) {
                     _temporaryMessages.value += originalConversation.id to history.toList()
                 }
-                finalPreview = content.ifBlank { reasoning }
+                finalPreview = assistantMessage.content.ifBlank { assistantMessage.reasoning }
                 // Publish COMPLETE before optional memory extraction. That work can be
                 // slow; leaving the active STREAMING snapshot in the overlay would make
                 // the finished reply continue to display "回复中" until extraction ends.
@@ -731,4 +741,25 @@ class ChatEngine(
         val history: List<ChatMessage>,
         val summary: String
     )
+}
+
+/** Single collector. Publish the first fragment immediately, batch bursts and always
+ * take a final snapshot in finally (including cancellation and transport failures). */
+internal class StreamTextBuffer(private val intervalMs: Long) {
+    private val text = StringBuilder()
+    private var nextPublishMs = 0L
+    private var previous = ""
+
+    fun append(delta: String, nowMs: Long): Boolean {
+        if (delta.isEmpty()) return false
+        text.append(delta)
+        if (nowMs < nextPublishMs) return false
+        nextPublishMs = nowMs + intervalMs
+        return true
+    }
+
+    fun snapshot(): String {
+        if (previous.length != text.length) previous = text.toString()
+        return previous
+    }
 }

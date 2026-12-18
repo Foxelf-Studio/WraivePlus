@@ -133,6 +133,20 @@ internal class MarkdownTextView(context: android.content.Context) : TextView(con
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        // Async replacement spans may grow after the placeholder was measured.
+        // Size the native view for the entire last line, including font padding.
+        val required = (layout?.height ?: return) + compoundPaddingTop + compoundPaddingBottom
+        if (required > measuredHeight) {
+            setMeasuredDimension(measuredWidthAndState, resolveSize(required, heightMeasureSpec))
+        }
+    }
+
+    override fun setText(text: CharSequence?, type: BufferType?) {
+        // Markwon rebinds the same Spanned when an async drawable changes size.
+        // Explicitly notify the Compose parent even if TextView reused a layout.
+        val drawableUpdate = text is Spanned && text === this.text
+        super.setText(text, type)
+        if (drawableUpdate) requestLayout()
     }
 }
 

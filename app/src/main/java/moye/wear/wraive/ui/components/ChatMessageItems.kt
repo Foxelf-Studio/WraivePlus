@@ -36,8 +36,8 @@ internal fun chatMessageItems(
     materializeAllBodyChunks: Boolean = false
 ): List<ChatMessageItem> = buildList {
     messages.forEach { message ->
-        val hasMultiRowTable = markdownEnabled && message.content.count { it == '\n' } >= 14 &&
-            message.content.contains('|') && message.content.contains("---")
+        val hasMultiRowTable = markdownEnabled && message.content.contains('|') &&
+            message.content.contains("---") && message.content.count { it == '\n' } >= 14
         val shouldPrepareBody = materializeAllBodyChunks || message.content.length >= 4_000 || hasMultiRowTable
         val chunks = if (message.role == MessageRole.ASSISTANT && shouldPrepareBody
         ) {

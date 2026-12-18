@@ -19,13 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
@@ -65,7 +63,7 @@ internal fun ReasoningStreamPanel(reasoning: String, modifier: Modifier = Modifi
     val rows = reasoningPreviewRows(round, screenHeightPx, linePx)
     val maxHeight = with(density) { (rows * linePx).toDp() }
     val textWindow = remember { ReasoningPreviewWindow() }
-    val tail = textWindow.update(reasoning)
+    val tail = remember(reasoning) { textWindow.update(reasoning) }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     var slideRequest by remember { mutableStateOf(0 to 0f) }
     val slide = remember { Animatable(0f) }
@@ -73,7 +71,6 @@ internal fun ReasoningStreamPanel(reasoning: String, modifier: Modifier = Modifi
     val barColor = MaterialTheme.colorScheme.outlineVariant
     val marginPx = with(density) { 4.dp.toPx() }
     val timelineInsetPx = with(density) { 12.dp.toPx() }
-    val fadePx = min(linePx * 0.35f, with(density) { 6.dp.toPx() })
 
     LaunchedEffect(slideRequest, reduceMotion) {
         if (reduceMotion) {
@@ -87,23 +84,7 @@ internal fun ReasoningStreamPanel(reasoning: String, modifier: Modifier = Modifi
     BoxWithConstraints(
         modifier.fillMaxWidth().heightIn(max = maxHeight)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
-            .graphicsLayer {
-                clip = true
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .drawWithContent {
-                drawContent()
-                val fade = (fadePx / size.height.coerceAtLeast(1f)).coerceAtMost(0.4f)
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        fade to Color.White,
-                        1f - fade to Color.White,
-                        1f to Color.Transparent
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            }
+            .clipToBounds()
             .testTag("reasoning-stream-panel")
     ) {
         val availableWidth = constraints.maxWidth.toFloat()
@@ -197,9 +178,9 @@ private class ReasoningPreviewWindow {
             layout = null
             removedHeight = 0f
         }
-        if (source.length - start > 680) {
+        if (source.length - start > PREVIEW_CHARS + PREVIEW_STEP) {
             val measured = layout
-            val desiredOffset = source.length - start - 600
+            val desiredOffset = source.length - start - PREVIEW_CHARS
             val line = measured?.let { result ->
                 (1 until result.lineCount).firstOrNull { result.getLineStart(it) >= desiredOffset }
             }
@@ -227,13 +208,17 @@ private class ReasoningPreviewWindow {
     }
 }
 
-/** Keep roughly 600 UTF-16 units, preserving whole lines and surrogate pairs. */
+// A watch shows only 3–5 lines. Bound text shaping even for a long, unbroken stream.
+private const val PREVIEW_CHARS = 200
+private const val PREVIEW_STEP = 48
+
+/** Preserve whole lines and surrogate pairs where the window starts. */
 internal fun reasoningPreviewTail(source: String): String {
-    if (source.length <= 600) return source
+    if (source.length <= PREVIEW_CHARS) return source
     // Advance in small batches so the beginning does not rewrap on every token.
-    var start = ((source.length - 600) / 80) * 80
+    var start = ((source.length - PREVIEW_CHARS) / PREVIEW_STEP) * PREVIEW_STEP
     val newline = source.indexOf('\n', start)
-    if (newline in start until min(start + 120, source.length - 240)) start = newline + 1
+    if (newline in start until min(start + 64, source.length - 144)) start = newline + 1
     if (start > 0 && source[start - 1].isHighSurrogate() && source[start].isLowSurrogate()) start++
     return source.substring(start)
 }

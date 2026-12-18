@@ -7,7 +7,6 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moye.wear.wraive.model.ChatMessage
-import moye.wear.wraive.model.MessageStatus
 
 private data class BodyChunkCacheEntry(val source: String, val markdown: Boolean, val chunks: List<MessageBodyChunk>)
 private val bodyChunkCache = ArrayDeque<BodyChunkCacheEntry>()
@@ -28,18 +27,11 @@ internal fun cachedMessageBodyChunks(source: String, markdown: Boolean): List<Me
 
 internal data class PreparedChatItems(
     val conversationId: String, val messages: List<ChatMessage>, val expanded: List<String>, val showReasoning: Boolean,
-    val markdown: Boolean, val messageKey: String, val items: List<ChatMessageItem>
+    val markdown: Boolean, val items: List<ChatMessageItem>
 ) {
     fun matches(messages: List<ChatMessage>, expanded: List<String>, showReasoning: Boolean, markdown: Boolean): Boolean =
-        this.messageKey == messageIdentityKey(messages) &&
-            this.expanded == expanded && this.showReasoning == showReasoning && this.markdown == markdown
-}
-
-internal fun messageIdentityKey(messages: List<ChatMessage>): String = buildString {
-    messages.forEach { message ->
-        append(message.id).append(':').append(message.updatedAt).append(':')
-            .append(message.content.length).append(':').append(message.reasoning.length).append(';')
-    }
+        this.messages == messages && this.expanded == expanded &&
+            this.showReasoning == showReasoning && this.markdown == markdown
 }
 
 @Composable
@@ -47,25 +39,26 @@ internal fun rememberPreparedChatItems(
     conversationId: String, messages: List<ChatMessage>, expanded: List<String>, showReasoning: Boolean, markdown: Boolean,
     materializeAllBodyChunks: Boolean = false
 ): PreparedChatItems {
-    val needsWorker = remember(messageIdentityKey(messages), materializeAllBodyChunks) {
+    // Compare immutable input lists directly. A same-length replacement or status
+    // transition in the same millisecond is still a different render.
+    val needsWorker = remember(messages, expanded, showReasoning, materializeAllBodyChunks) {
         materializeAllBodyChunks || messages.any {
-            it.content.length >= 4_000 ||
-                (it.reasoning.length >= 8_000 && (it.content.isNotBlank() || it.status != MessageStatus.STREAMING))
+            it.content.length >= 4_000 || (showReasoning && it.id in expanded && it.reasoning.length >= 8_000)
         }
     }
-    val messagesKey = messageIdentityKey(messages)
-    val immediate = remember(messagesKey, expanded, showReasoning, markdown, materializeAllBodyChunks) {
-        if (needsWorker) null else PreparedChatItems(conversationId, messages, expanded, showReasoning, markdown, messagesKey,
-            chatMessageItems(messages, expanded, showReasoning, markdown, materializeAllBodyChunks))
+    fun prepare() = PreparedChatItems(conversationId, messages, expanded, showReasoning, markdown,
+        chatMessageItems(messages, expanded, showReasoning, markdown, materializeAllBodyChunks))
+    val immediate = remember(conversationId, messages, expanded, showReasoning, markdown, materializeAllBodyChunks) {
+        if (needsWorker) null else prepare()
     }
-    val empty = remember(conversationId) { PreparedChatItems(conversationId, emptyList(), emptyList(), false, markdown, "", emptyList()) }
-    val prepared by produceState(immediate ?: empty, conversationId, messagesKey, expanded, showReasoning, markdown, materializeAllBodyChunks) {
-        value = immediate ?: withContext(Dispatchers.Default) {
-            PreparedChatItems(conversationId, messages, expanded, showReasoning, markdown, messagesKey,
-                chatMessageItems(messages, expanded, showReasoning, markdown, materializeAllBodyChunks))
-        }
+    val empty = remember(conversationId) {
+        PreparedChatItems(conversationId, emptyList(), emptyList(), false, markdown, emptyList())
     }
-    // Streaming retains the last completed version until the next immutable plan is ready.
-    val candidate = immediate ?: prepared.takeIf { it.conversationId == conversationId } ?: empty
-    return if (candidate.matches(messages, expanded, showReasoning, markdown)) candidate else empty
+    val prepared by produceState(immediate ?: empty, conversationId, messages, expanded, showReasoning, markdown, materializeAllBodyChunks) {
+        value = immediate ?: withContext(Dispatchers.Default) { prepare() }
+    }
+    // A growing reply can cross the worker threshold mid-stream. Keep the previous
+    // rows mounted until the next plan is ready, without exposing a different chat.
+    return immediate ?: prepared.takeIf { it.conversationId == conversationId && messages.isNotEmpty() &&
+        it.showReasoning == showReasoning && it.markdown == markdown } ?: empty
 }

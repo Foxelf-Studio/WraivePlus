@@ -130,18 +130,18 @@ class MessageReasoningUiTest {
             assertEquals("New lines must keep the capped preview height stable", initialHeight,
                 compose.onNodeWithTag("reasoning-stream-panel", useUnmergedTree = true)
                     .fetchSemanticsNode().boundsInRoot.height, 1f)
-            assertEquals("Automatic preview must retain bottom following", bottom,
+            assertEquals("A capped preview must keep the footer stable", bottom,
                 compose.onNodeWithTag("chat-bottom").fetchSemanticsNode().boundsInRoot.top, 1f)
             compose.runOnIdle {
                 assertEquals("Title, the existing FULL bubble, and bottom are the only list items", 3,
                     list.layoutInfo.totalItemsCount)
-                assertTrue("The automatic preview must not disable bottom following", !list.canScrollForward)
+                assertTrue("Appending to a capped preview must not grow the list", !list.canScrollForward)
             }
         }
     }
 
     @Test
-    fun longReasoningLoadsOnScrollAndStillFollowsTheBottom() {
+    fun longReasoningLoadsOnScrollAndPreservesPositionAfterJump() {
         reply.value = reply.value.copy(
             content = "", reasoning = "先核对信息。\n".repeat(1_500) + "思考末尾标记", status = MessageStatus.STREAMING
         )
@@ -160,8 +160,11 @@ class MessageReasoningUiTest {
         compose.onNodeWithText("思考末尾标记", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("chat-jump-to-bottom").performClick()
         compose.onNodeWithText("思考末尾标记", substring = true).assertIsDisplayed()
+        val reading = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
         compose.runOnIdle { reply.value = reply.value.copy(reasoning = reply.value.reasoning + "\n继续分析。".repeat(100)) }
-        compose.onNodeWithTag("chat-bottom").assertIsDisplayed()
+        compose.waitUntil(5_000) { list.canScrollForward }
+        compose.runOnIdle { assertEquals(reading, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+        compose.onNodeWithTag("chat-floating-stop").assertIsDisplayed()
         val before = compose.onNodeWithTag("chat-list").fetchSemanticsNode()
             .config[SemanticsProperties.VerticalScrollAxisRange].value()
         compose.onNodeWithTag("chat-list").performRotaryScrollInput {

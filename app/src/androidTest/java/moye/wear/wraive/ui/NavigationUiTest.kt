@@ -156,6 +156,45 @@ class NavigationUiTest {
     }
 
     @Test
+    fun changingBalanceProviderRefreshesTheOpenMenu() {
+        val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication
+        val graph = application.graph
+        val original = graph.preferences.preferences.value
+        val first = ProviderConfig(name = "测试甲", protocol = ProviderProtocol.OPENAI_CHAT,
+            baseUrl = "https://example.invalid/v1")
+        val second = first.copy(id = java.util.UUID.randomUUID().toString(), name = "测试乙", apiKey = "fixture")
+        try {
+            runBlocking {
+                graph.repository.upsertProvider(first)
+                graph.repository.upsertProvider(second)
+            }
+            graph.preferences.update { it.copy(balanceProviderId = first.id, lastUpdateCheckAt = System.currentTimeMillis()) }
+            compose.setContent {
+                WraiveTheme(dynamicColor = false, localeTag = "zh") {
+                    AppScaffold { AppNavigation(graph) }
+                }
+            }
+            scrollToEdge("打开菜单")
+            compose.onNodeWithContentDescription("打开菜单").performClick()
+            compose.onNodeWithText("未填写 API Key").assertIsDisplayed()
+            compose.onNodeWithText("测试甲 余额").performClick()
+            scrollToText(second.name)
+            compose.onNodeWithText(second.name).performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasText("该供应商未提供余额接口")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("测试乙 余额").assertIsDisplayed()
+            compose.onNodeWithText("未填写 API Key").assertDoesNotExist()
+        } finally {
+            graph.preferences.replace(original)
+            runBlocking {
+                graph.repository.deleteProvider(first.id)
+                graph.repository.deleteProvider(second.id)
+            }
+        }
+    }
+
+    @Test
     fun balanceProviderPickerBackDismissesDialogWithoutPoppingMenu() {
         var navigationBackCalls = 0
         val provider = ProviderConfig(

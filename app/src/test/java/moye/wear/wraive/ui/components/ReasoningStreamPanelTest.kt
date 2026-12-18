@@ -112,28 +112,28 @@ class ReasoningStreamPanelTest {
 
     @Test
     fun tailBoundsLongInputsPreservesCompleteLinesAndKeepsTheLatestCharacters() {
-        for (length in listOf(0, 1, 599, 600)) {
+        for (length in listOf(0, 1, 199, 200)) {
             val source = "甲".repeat(length)
             assertEquals(source, reasoningPreviewTail(source))
         }
         val lines = (1..2_000).map { "第${it}行🙂" }
         val source = lines.joinToString("\n")
         val tail = reasoningPreviewTail(source)
-        assertTrue("Only a small suffix should be laid out", tail.length in 240..680)
+        assertTrue("Only a small suffix should be laid out", tail.length in 144..248)
         assertTrue(source.endsWith(tail))
         assertTrue("The tail must begin at a complete line", tail.substringBefore('\n') in lines)
         assertTrue(tail.endsWith(lines.last()))
 
         val unbroken = "甲".repeat(20_000) + "最新尾部"
         val unbrokenTail = reasoningPreviewTail(unbroken)
-        assertTrue(unbrokenTail.length in 600..679)
+        assertTrue(unbrokenTail.length in 200..247)
         assertTrue(unbroken.endsWith(unbrokenTail))
         assertTrue(unbrokenTail.endsWith("最新尾部"))
     }
 
     @Test
     fun tailDoesNotSplitASurrogatePairOrMoveItsStartForEveryToken() {
-        val source = "甲".repeat(79) + "🙂" + "乙".repeat(600)
+        val source = "甲".repeat(47) + "🙂" + "乙".repeat(200)
         val tail = reasoningPreviewTail(source)
         assertFalse(tail.first().isLowSurrogate())
         assertFalse(tail.last().isHighSurrogate())
@@ -172,6 +172,35 @@ class ReasoningStreamPanelTest {
         assertEquals(63_000L, aliased.reasoningMs)
         assertEquals(63_000L, aliased.copy(status = MessageStatus.CANCELLED).reasoningMs)
         assertEquals(63_000L, gson.fromJson(gson.toJson(aliased), ChatMessage::class.java).reasoningMs)
+    }
+
+    @Test
+    fun streamingAcrossChunkThresholdRetainsRowsAndAcceptsSameLengthEdits() {
+        val message = mutableStateOf(ChatMessage(
+            id = "reply", conversationId = "chat", role = MessageRole.ASSISTANT,
+            content = "文字。".repeat(1_333), status = MessageStatus.STREAMING
+        ))
+        var emptyFrame = false
+        var rendered = ""
+        compose.setContent {
+            val current = message.value
+            val prepared = rememberPreparedChatItems("chat", listOf(current), emptyList(), true, true)
+            SideEffect {
+                if (prepared.items.isEmpty()) emptyFrame = true
+                rendered = prepared.items.joinToString("") { it.bodyText ?: it.message.content }
+            }
+        }
+        compose.runOnIdle { message.value = message.value.copy(content = message.value.content + "。") }
+        compose.waitUntil(15_000) {
+            compose.waitForIdle()
+            rendered == message.value.content
+        }
+        compose.runOnIdle { message.value = message.value.copy(content = message.value.content.dropLast(1) + "！") }
+        compose.waitUntil(15_000) {
+            compose.waitForIdle()
+            rendered == message.value.content
+        }
+        assertFalse("Background preparation must not remove the visible reply", emptyFrame)
     }
 
     @Test

@@ -1,6 +1,11 @@
 package moye.wear.wraive.ui.screens
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performClick
+import moye.wear.wraive.data.appReleaseNotes
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.wear.compose.material3.AppScaffold
@@ -13,6 +18,19 @@ import org.junit.Test
 class AboutScreenTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    fun historyActionOmitsVersionListButStillOpensReleaseNotes() {
+        rule.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh-CN") {
+                AppScaffold { AboutScreen(httpClient = OkHttpClient()) }
+            }
+        }
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("查看更新历史"))
+        rule.onNodeWithText(appReleaseNotes.joinToString(" · ") { "v${it.version}" }).assertDoesNotExist()
+        rule.onNodeWithText("查看更新历史").performClick()
+        rule.onNodeWithText("更新历史").assertIsDisplayed()
+    }
 
     @Test
     fun repositoriesListUpstreamAboveFork() {

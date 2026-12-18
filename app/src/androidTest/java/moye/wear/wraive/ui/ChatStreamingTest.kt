@@ -284,7 +284,7 @@ class ChatStreamingTest {
             assertEquals("Returning from message actions must retain its scroll offset", before.second.toFloat(),
                 state.firstVisibleItemScrollOffset.toFloat(), 1f)
         }
-        compose.onNodeWithTag("chat-jump-to-bottom").assertDoesNotExist()
+        compose.onNodeWithTag("chat-jump-to-bottom").assertIsDisplayed()
     }
 
     @Test
@@ -459,7 +459,7 @@ class ChatStreamingTest {
     }
 
     @Test
-    fun streamedGrowthKeepsTheBottomStableAndRespectsReadingPosition() {
+    fun streamedGrowthDoesNotPinReadingPositionAndStopRemainsAvailable() {
         val conversation = Conversation(id = "test-chat", assistantId = "assistant", title = "流式回复")
         val generating = mutableStateOf(true)
         val reply = mutableStateOf(ChatMessage(
@@ -477,14 +477,16 @@ class ChatStreamingTest {
             }
         }
         compose.waitForIdle()
-        val bottomBefore = compose.onNodeWithTag("chat-bottom").fetchSemanticsNode().boundsInRoot.top
+        val stop = compose.onNodeWithTag("chat-floating-stop")
+        val stopBounds = stop.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+        val before = compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y
         compose.runOnIdle { reply.value = reply.value.copy(content = reply.value.content + "追加内容。\n".repeat(10)) }
         compose.waitForIdle()
-        val bottomAfter = compose.onNodeWithTag("chat-bottom").fetchSemanticsNode().boundsInRoot.top
-        assertEquals("Following a longer reply must keep its bottom in place", bottomBefore, bottomAfter, 1f)
-
+        assertEquals(before, compose.onNodeWithTag("message-reply").fetchSemanticsNode().positionInRoot.y, 1f)
+        compose.onNodeWithTag("chat-jump-to-bottom").assertIsDisplayed()
         compose.onNodeWithTag("chat-list").performTouchInput { swipeDown() }
         compose.waitForIdle()
+        assertEquals(stopBounds, stop.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithContentDescription("回到最新消息").assertIsDisplayed()
         val viewport = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
         val jump = compose.onNodeWithTag("chat-jump-to-bottom").fetchSemanticsNode().boundsInRoot
