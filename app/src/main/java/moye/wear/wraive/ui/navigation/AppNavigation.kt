@@ -482,6 +482,9 @@ fun AppNavigation(graph: AppGraph) {
                             }
                         },
                         minimalInputButtons = preferences.inputButtonsMinimal,
+                        onDismissInputButtonsTip = if (preferences.inputButtonsTipDismissed) null else ({
+                            graph.preferences.update { it.copy(inputButtonsTipDismissed = true) }
+                        }),
                         loadTimelineMessages = {
                             if (conversation.temporary) graph.chatEngine.observeMessages(conversation.id).first()
                             else graph.repository.timelineMessages(conversation.id).map { round ->

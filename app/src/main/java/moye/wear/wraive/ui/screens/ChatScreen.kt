@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Stop
@@ -99,7 +101,9 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -202,6 +206,7 @@ fun ChatScreen(
     searchJumpResetToken: Int = 0,
     onSearchTargetHandled: (String) -> Unit = {},
     minimalInputButtons: Boolean = false,
+    onDismissInputButtonsTip: (() -> Unit)? = null,
     loadTimelineMessages: (suspend () -> List<ChatMessage>)? = null,
     onNavigateToTimelineMessage: ((String) -> Unit)? = null,
     materializeAllBodyChunks: Boolean = false,
@@ -233,9 +238,11 @@ fun ChatScreen(
     val round = LocalScreenRound.current
     val density = LocalDensity.current
     val bottomInset = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val smallRound = round && LocalConfiguration.current.screenWidthDp <= 200
-    val stopSize = if (smallRound) 26.dp else if (round) 30.dp else 44.dp
-    val stopInset = if (smallRound) 8.dp else if (round) 9.dp else maxOf(12.dp, bottomInset + 4.dp)
+    val configuration = LocalConfiguration.current
+    val compactWatch = round || configuration.screenWidthDp.toFloat() / configuration.screenHeightDp in 0.8f..1.25f
+    val smallWatch = compactWatch && configuration.screenWidthDp <= 200
+    val stopSize = if (smallWatch) 26.dp else if (compactWatch) 30.dp else 44.dp
+    val stopInset = if (smallWatch) 8.dp else if (compactWatch) 9.dp else maxOf(12.dp, bottomInset + 4.dp)
     val controlSpace = if (generating) stopSize + stopInset + 3.dp else 0.dp
     var screenHeight by remember { mutableIntStateOf(0) }
     var waitingHeight by remember(conversation.id) { mutableIntStateOf(0) }
@@ -584,7 +591,7 @@ fun ChatScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Default.Stop, contentDescription = tr("停止"),
-                    tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(if (round) 18.dp else 24.dp))
+                    tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(if (compactWatch) 18.dp else 24.dp))
             }
         }
         // Jump control: a bottom-centre button with a bigger chevron. Tapping
@@ -714,6 +721,7 @@ fun ChatScreen(
             it.assistantId == null || it.assistantId == conversation.assistantId
         },
         minimalButtons = minimalInputButtons,
+        dismissTip = onDismissInputButtonsTip,
         readAttachment = readAttachment,
         transcriptionConfig = transcriptionConfig,
         startRecording = startRecording,
@@ -755,6 +763,7 @@ private fun ChatInputDialog(
     restoringDraft: Boolean,
     quickPhrases: List<QuickPhrase>,
     minimalButtons: Boolean,
+    dismissTip: (() -> Unit)?,
     readAttachment: suspend (Uri) -> List<Attachment>,
     transcriptionConfig: TranscriptionConfig,
     startRecording: (TranscriptionConfig) -> Unit,
@@ -773,7 +782,7 @@ private fun ChatInputDialog(
     ) {
         DisposableEffect(Unit) { onDispose { if (!isVisible.value) afterClose.value() } }
         ChatInputContent(
-            visible, autoFocusInput, draft, restoringDraft, quickPhrases, minimalButtons,
+            visible, autoFocusInput, draft, restoringDraft, quickPhrases, minimalButtons, dismissTip,
             readAttachment, transcriptionConfig, startRecording, stopAndTranscribe,
             cancelRecording, onDismiss, onSend
         )
@@ -788,6 +797,7 @@ private fun ChatInputContent(
     restoringDraft: Boolean,
     quickPhrases: List<QuickPhrase>,
     minimalButtons: Boolean,
+    dismissTip: (() -> Unit)?,
     readAttachment: suspend (Uri) -> List<Attachment>,
     transcriptionConfig: TranscriptionConfig,
     startRecording: (TranscriptionConfig) -> Unit,
@@ -802,21 +812,20 @@ private fun ChatInputContent(
     // Voice problems are surfaced in a dialog: the inline label lives below the
     // fold of the input sheet, so users never noticed it.
     var voiceError by remember { mutableStateOf<String?>(null) }
-    var recording by remember { mutableStateOf(false) }
+    var recordingStartedAt by remember { mutableStateOf<Long?>(null) }
+    val recording = recordingStartedAt != null
     var recordedSeconds by remember { mutableIntStateOf(0) }
     var transcribing by remember { mutableStateOf(false) }
     var readingAttachments by remember { mutableStateOf(false) }
     var inputFocusedOnce by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
-    LaunchedEffect(recording) {
-        if (!recording) {
-            recordedSeconds = 0
-            return@LaunchedEffect
-        }
+    LaunchedEffect(recordingStartedAt) {
         recordedSeconds = 0
+        val start = recordingStartedAt ?: return@LaunchedEffect
         while (true) {
-            delay(1000)
-            recordedSeconds++
+            val elapsed = android.os.SystemClock.elapsedRealtime() - start
+            recordedSeconds = (elapsed / 1_000).toInt()
+            delay(1_000 - elapsed % 1_000)
         }
     }
     val scope = rememberCoroutineScope()
@@ -849,7 +858,7 @@ private fun ChatInputContent(
         if (!visible) return@rememberLauncherForActivityResult
         if (granted) {
             runCatching { startRecording(transcriptionConfig) }
-                .onSuccess { recording = true }
+                .onSuccess { recordingStartedAt = android.os.SystemClock.elapsedRealtime() }
                 .onFailure { voiceError = it.message ?: microphonePermissionError }
         } else {
             voiceError = microphonePermissionError
@@ -933,7 +942,7 @@ private fun ChatInputContent(
                     }
             }
         } else if (recording) {
-            recording = false
+            recordingStartedAt = null
             transcribing = true
             scope.launch {
                 runCatching { stopAndTranscribe(transcriptionConfig) }
@@ -992,10 +1001,29 @@ private fun ChatInputContent(
                                 ListHeader(Modifier.fillMaxWidth()) { Text(tr("输入消息")) }
                             }
                             item {
+                                val inputStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    lineHeight = 20.sp,
+                                    lineHeightStyle = LineHeightStyle(
+                                        alignment = LineHeightStyle.Alignment.Center,
+                                        trim = LineHeightStyle.Trim.None
+                                    )
+                                )
                                 OutlinedTextField(
                                     value = draft.text,
+                                    textStyle = inputStyle,
                                     onValueChange = { draft.text = it },
-                                    placeholder = { Text(tr("输入内容")) },
+                                    placeholder = {
+                                        // Material's placeholder slot centres short Wear text in a
+                                        // bodyLarge line. Align it to the first editable line instead.
+                                        val slotHeight = with(LocalDensity.current) {
+                                            androidx.compose.material3.MaterialTheme.typography.bodyLarge.lineHeight.toDp()
+                                        }
+                                        androidx.compose.material3.Text(
+                                            tr("输入内容"), style = inputStyle,
+                                            modifier = Modifier.height(slotHeight).wrapContentHeight(Alignment.Top),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
                                     minLines = 3,
                                     maxLines = 8,
                                     shape = RoundedCornerShape(24.dp),
@@ -1020,6 +1048,7 @@ private fun ChatInputContent(
                                                 icon = if (recording) Icons.Default.Stop
                                                 else Icons.Default.Mic,
                                                 label = if (recording) "停止并转写" else "语音输入",
+                                                recordedSeconds = if (recording) recordedSeconds else null,
                                                 enabled = visible && !transcribing && !readingAttachments,
                                                 onClick = requestVoiceInput
                                             )
@@ -1164,6 +1193,11 @@ private fun ChatInputContent(
                                     }
                                 }
                             }
+                            if (!minimalButtons && dismissTip != null) {
+                                item(key = "minimal-input-tip") {
+                                    MinimalInputTip(onDismiss = dismissTip)
+                                }
+                            }
                             item { Spacer(Modifier.height(36.dp)) }
                         }
                     }
@@ -1180,10 +1214,32 @@ private fun ChatInputContent(
     )
 }
 
+@Composable
+private fun MinimalInputTip(onDismiss: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            tr("喜欢极简样式吗？在外观设置里打开按钮极简化！"),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        androidx.wear.compose.material3.IconButton(onClick = onDismiss, modifier = Modifier.hapticTap()) {
+            Icon(Icons.Default.Close, contentDescription = tr("关闭提示"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 internal data class ComposerAction(
     val icon: ImageVector,
     val label: String,
     val enabled: Boolean,
+    val recordedSeconds: Int? = null,
     val onClick: () -> Unit
 )
 
@@ -1203,10 +1259,15 @@ internal fun ComposerIconButton(
             contentColor = MaterialTheme.colorScheme.primary
         )
     ) {
-        Icon(
-            imageVector = action.icon,
-            contentDescription = tr(action.label),
-            modifier = Modifier.size(24.dp)
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = tr(action.label),
+                modifier = Modifier.size(if (action.recordedSeconds == null) 24.dp else 18.dp)
+            )
+            action.recordedSeconds?.let { seconds ->
+                Text("${seconds}s", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+        }
     }
 }

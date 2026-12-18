@@ -80,11 +80,21 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, contr
     val chunks = remember(reasoning) { splitReasoning(reasoning) }
     val list = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
-    val lineHeight = MaterialTheme.typography.bodySmall.lineHeight
-    val line = with(LocalDensity.current) { if (lineHeight.isSp) lineHeight.toDp() else 16.dp }
-    val maxHeight = if (LocalScreenRound.current) minOf(60.dp, line * 4) else minOf(180.dp, line * 8)
+    val configuration = LocalConfiguration.current
+    val round = LocalScreenRound.current
+    val screenHeight = with(LocalDensity.current) {
+        (configuration.screenHeightDp * configuration.densityDpi / 160f).toDp()
+    }
+    val watch = round || configuration.screenWidthDp.toFloat() / configuration.screenHeightDp in 0.8f..1.25f
+    val maxHeight = minOf(screenHeight * (if (watch) 0.8f else 0.55f),
+        (screenHeight - controlSpace).coerceAtLeast(1.dp))
+    // Keep the first and last lines away from the narrow ends of a round screen.
+    val edge = if (round) screenHeight * 0.11f else if (watch) screenHeight * 0.09f else 6.dp
+    val revealInset = maxOf(controlSpace, (screenHeight - maxHeight) / 2)
+    val topPadding = maxOf(6.dp, edge - (screenHeight - revealInset - maxHeight))
+    val bottomPadding = maxOf(6.dp, edge - revealInset)
     val requester = remember { BringIntoViewRequester() }
-    val clearance = with(LocalDensity.current) { controlSpace.toPx() }
+    val clearance = with(LocalDensity.current) { revealInset.toPx() }
     var panelSize by remember { mutableStateOf(IntSize.Zero) }
     // Include the floating controls only in this one-time reveal request.
     LaunchedEffect(requester, panelSize != IntSize.Zero) {
@@ -97,8 +107,8 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, contr
         .background(scheme.surfaceContainer).nestedScroll(ReasoningScrollBoundary)) {
         LazyColumn(
             state = list,
-            contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight + 12.dp)
+            contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight)
                 .testTag("reasoning-scroll")
         ) {
             items(chunks.size) { index ->
@@ -108,7 +118,7 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, contr
                 }
             }
         }
-        Canvas(Modifier.matchParentSize().padding(end = 8.dp, top = 6.dp, bottom = 6.dp)
+        Canvas(Modifier.matchParentSize().padding(end = 8.dp, top = topPadding, bottom = bottomPadding)
             .wrapContentWidth(Alignment.End).width(3.dp)
             .testTag("reasoning-scrollbar")) {
             if (!list.canScrollForward && !list.canScrollBackward) return@Canvas

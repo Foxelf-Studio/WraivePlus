@@ -96,6 +96,7 @@ data class AppPreferences(
     val autoFocusInput: Boolean = true,
     /** Compact icon-only voice/camera/gallery/attachment controls in the composer. */
     val inputButtonsMinimal: Boolean = false,
+    val inputButtonsTipDismissed: Boolean = false,
     /** Empty means "follow the assistant"; otherwise pins the balance card to a provider. */
     val balanceProviderId: String = "",
     /** Epoch millis of the last successful or attempted update check. */

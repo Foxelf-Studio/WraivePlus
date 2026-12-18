@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -52,6 +54,30 @@ class MinimalInputButtonsTest {
         Icons.Default.AddPhotoAlternate,
         Icons.Default.AttachFile
     )
+
+    @Test
+    @Config(qualifiers = "w192dp-h192dp-round-mdpi")
+    fun recordingShowsSecondsToTheRightOfStop() {
+        var stops = 0
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh") {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ComposerIconButton(
+                        ComposerAction(Icons.Default.Stop, "停止并转写", true, recordedSeconds = 123) { stops++ },
+                        Modifier.weight(1f).testTag("voice")
+                    )
+                    ComposerIconButton(ComposerAction(Icons.Default.Mic, "语音输入", true) {}, Modifier.weight(1f))
+                }
+            }
+        }
+        val button = compose.onNodeWithTag("voice").fetchSemanticsNode().boundsInRoot
+        val icon = compose.onNodeWithContentDescription("停止并转写", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val timer = compose.onNodeWithText("123s", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(timer.left > icon.right && timer.right <= button.right)
+        assertEquals(timer.center.y, icon.center.y, 1f)
+        compose.onNodeWithTag("voice").performClick()
+        assertEquals(1, stops)
+    }
 
     @Test
     fun allFourEnabledIconsAreCenteredAndKeepTheirActions() {

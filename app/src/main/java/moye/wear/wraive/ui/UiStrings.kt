@@ -113,6 +113,9 @@ private val englishStrings = mapOf(
     "编辑消息" to "Edit message",
     "输入消息" to "Message input",
     "输入内容" to "Enter a message",
+    "喜欢极简样式吗？在外观设置里打开按钮极简化！" to
+        "Prefer a simpler look? Turn on minimal input buttons in Appearance settings.",
+    "关闭提示" to "Dismiss tip",
     "添加附件" to "Add attachment",
     "上传图片" to "Upload image",
     "拍照" to "Take photo",

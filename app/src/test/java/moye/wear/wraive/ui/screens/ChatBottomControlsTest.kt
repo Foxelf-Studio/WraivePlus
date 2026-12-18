@@ -59,6 +59,10 @@ class ChatBottomControlsTest {
     fun smallRoundDisplayKeepsPreviewClearOfStop() = checkThinkingPosition(true)
 
     @Test
+    @Config(qualifiers = "w220dp-h220dp-notround-mdpi")
+    fun squareWatchReasoningUsesMostOfTheScreen() = checkThinkingPosition(false)
+
+    @Test
     @Config(qualifiers = "w360dp-h800dp-notround-mdpi")
     fun rectangularWaitingAndThinkingAlignWithBottomControls() = checkThinkingPosition(false)
 
@@ -97,7 +101,7 @@ class ChatBottomControlsTest {
             }
         }
         checkPosition("waiting")
-        compose.runOnIdle { reply.value = reply.value.copy(reasoning = "先确定三角形三个顶点的位置，再检查边长和面积之间的关系。".repeat(8)) }
+        compose.runOnIdle { reply.value = reply.value.copy(reasoning = "先确定三角形三个顶点的位置，再检查边长和面积之间的关系。".repeat(80)) }
         checkPosition("thinking")
         compose.onNodeWithTag("reasoning-header-reply").performClick()
         val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
@@ -105,7 +109,11 @@ class ChatBottomControlsTest {
         save("$width-expanded.png")
         assertTrue("Opening the panel should reveal it above the controls",
             panel.bottom <= compose.onNodeWithTag("chat-floating-stop").fetchSemanticsNode().boundsInRoot.top)
-        drag(65f)
+        val viewport = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
+        assertEquals("Long reasoning must scale with available screen height",
+            viewport.height * (if (width == 360) 0.55f else 0.8f), panel.height, 2f)
+        // Drag outside the large inner list to scroll the conversation.
+        drag(65f, atEdge = true)
         save("$width-scrolled.png")
         val stop = compose.onNodeWithTag("chat-floating-stop").fetchSemanticsNode().boundsInRoot
         val bubble = compose.onNodeWithTag("message-reply").fetchSemanticsNode().boundsInRoot
@@ -216,9 +224,9 @@ class ChatBottomControlsTest {
         }
     }
 
-    private fun drag(distance: Float) {
+    private fun drag(distance: Float, atEdge: Boolean = false) {
         compose.onNodeWithTag("chat-list").performTouchInput {
-            val start = Offset(center.x, if (distance >= 0) height * 0.25f else height * 0.8f)
+            val start = Offset(if (atEdge) 20f else center.x, if (distance >= 0) height * 0.25f else height * 0.8f)
             down(start)
             moveTo(start + Offset(0f, distance), delayMillis = 64)
             advanceEventTime(250)

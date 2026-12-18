@@ -174,8 +174,9 @@ class MessageReasoningUiTest {
             status = MessageStatus.STREAMING)
         showChat()
         header().performClick()
-        compose.onNodeWithTag("chat-list").performScrollToIndex(1)
         val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
+        val viewport = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
+        assertTrue(panel.fetchSemanticsNode().boundsInRoot.height >= viewport.height * 0.75f)
         val start = compose.runOnIdle {
             assertTrue("The outer list must have room to scroll both ways", list.canScrollBackward && list.canScrollForward)
             list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset

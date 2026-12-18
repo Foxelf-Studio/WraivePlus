@@ -17,6 +17,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeDown
@@ -49,6 +53,51 @@ class ChatStreamingTest {
         InstrumentationRegistry.getInstrumentation().targetContext,
         Gson()
     )
+
+    @Test
+    fun inputTipCanBeDismissedAndIsHiddenInMinimalMode() {
+        val minimal = mutableStateOf(false)
+        val dismissed = mutableStateOf(false)
+        val conversation = Conversation(id = "tip", assistantId = "assistant", temporary = true)
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh") {
+                AppScaffold {
+                    ChatScreen(conversation, emptyList(), emptyList(), false, true, false,
+                        autoFocusInput = false, readAttachment = { emptyList() },
+                        transcriptionConfig = TranscriptionConfig(), startRecording = {}, stopAndTranscribe = { "" },
+                        cancelRecording = {}, onSend = { _, _ -> }, onStop = {}, onMessageActions = {},
+                        draftStore = draftStore, minimalInputButtons = minimal.value,
+                        onDismissInputButtonsTip = if (dismissed.value) null else ({ dismissed.value = true }))
+                }
+            }
+        }
+        compose.onNodeWithTag("chat-input-action").performClick()
+        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        compose.waitForIdle()
+        captureComposer("input-placeholder")
+        compose.onNodeWithText("输入内容", useUnmergedTree = true).assertIsDisplayed()
+        val text = "喜欢极简样式吗？在外观设置里打开按钮极简化！"
+        val list = compose.onNodeWithTag("composer-list")
+        list.performScrollToNode(hasText(text))
+        compose.onNodeWithText(text).assertIsDisplayed()
+        captureComposer("input-tip")
+        compose.runOnIdle { minimal.value = true }
+        compose.onNodeWithText(text).assertDoesNotExist()
+        compose.runOnIdle { minimal.value = false }
+        list.performScrollToNode(hasText(text))
+        compose.onNodeWithContentDescription("关闭提示").performClick()
+        compose.runOnIdle { assertTrue(dismissed.value) }
+        compose.onNodeWithText(text).assertDoesNotExist()
+    }
+
+    private fun captureComposer(name: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot()
+        java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "$name.png").outputStream().use {
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
 
     @Test
     fun jumpButtonFadesOutDuringRealScrollingAndReturnsAfterScrollingStops() {
