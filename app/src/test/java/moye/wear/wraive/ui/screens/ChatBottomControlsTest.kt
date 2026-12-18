@@ -66,12 +66,13 @@ class ChatBottomControlsTest {
         val conversation = Conversation(id = "position", assistantId = "assistant")
         val prompt = ChatMessage(id = "prompt", conversationId = conversation.id, role = MessageRole.USER,
             content = "解释一下这个公式")
+        val history = prompt.copy(id = "older", content = "之前的提问。".repeat(260))
         val reply = mutableStateOf(ChatMessage(id = "reply", conversationId = conversation.id,
             role = MessageRole.ASSISTANT, content = "", status = MessageStatus.STREAMING))
         compose.setContent {
             WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
                 AppScaffold {
-                    ChatScreen(conversation, listOf(prompt, reply.value), emptyList(), true, true, false,
+                    ChatScreen(conversation, listOf(history, prompt, reply.value), emptyList(), true, true, false,
                         autoFocusInput = false, readAttachment = { emptyList() }, transcriptionConfig = TranscriptionConfig(),
                         startRecording = {}, stopAndTranscribe = { "" }, cancelRecording = {}, onSend = { _, _ -> },
                         onStop = {}, onMessageActions = {}, draftStore = DraftStore(compose.activity, Gson()))
@@ -99,8 +100,17 @@ class ChatBottomControlsTest {
         compose.runOnIdle { reply.value = reply.value.copy(reasoning = "先确定三角形三个顶点的位置，再检查边长和面积之间的关系。".repeat(8)) }
         checkPosition("thinking")
         compose.onNodeWithTag("reasoning-header-reply").performClick()
-        compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true).assertIsDisplayed()
+        val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         save("$width-expanded.png")
+        assertTrue("Opening the panel should reveal it above the controls",
+            panel.bottom <= compose.onNodeWithTag("chat-floating-stop").fetchSemanticsNode().boundsInRoot.top)
+        drag(65f)
+        save("$width-scrolled.png")
+        val stop = compose.onNodeWithTag("chat-floating-stop").fetchSemanticsNode().boundsInRoot
+        val bubble = compose.onNodeWithTag("message-reply").fetchSemanticsNode().boundsInRoot
+        assertTrue("The bubble should scroll through the button area: $bubble vs $stop",
+            bubble.bottom > stop.center.y)
     }
 
     private fun checkControlTransition(generating: Boolean) {

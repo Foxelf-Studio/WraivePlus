@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -37,13 +38,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.LocalReduceMotion
@@ -56,9 +64,19 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+// A gesture that starts in the panel belongs to it through the end of
+// its fling. Leave horizontal gestures available to swipe-back navigation.
+private object ReasoningScrollBoundary : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+        Velocity(0f, available.y)
+}
+
 /** Keep the outer message key and height stable even for very long explanations. */
 @Composable
-internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false) {
+internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, controlSpace: Dp = 0.dp) {
     val chunks = remember(reasoning) { splitReasoning(reasoning) }
     val list = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
@@ -66,15 +84,22 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false) {
     val line = with(LocalDensity.current) { if (lineHeight.isSp) lineHeight.toDp() else 16.dp }
     val maxHeight = if (LocalScreenRound.current) minOf(60.dp, line * 4) else minOf(180.dp, line * 8)
     val requester = remember { BringIntoViewRequester() }
-    // Reveal the inner scroll area once when opened, never on incoming deltas.
-    LaunchedEffect(requester) { if (reveal) requester.bringIntoView() }
+    val clearance = with(LocalDensity.current) { controlSpace.toPx() }
+    var panelSize by remember { mutableStateOf(IntSize.Zero) }
+    // Include the floating controls only in this one-time reveal request.
+    LaunchedEffect(requester, panelSize != IntSize.Zero) {
+        if (reveal && panelSize != IntSize.Zero) {
+            requester.bringIntoView(Rect(0f, 0f, panelSize.width.toFloat(), panelSize.height + clearance))
+        }
+    }
     Box(Modifier.fillMaxWidth().padding(horizontal = if (LocalScreenRound.current) 10.dp else 0.dp)
-        .bringIntoViewRequester(requester).clip(RoundedCornerShape(12.dp))
-        .background(scheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        .onSizeChanged { panelSize = it }.bringIntoViewRequester(requester).clip(RoundedCornerShape(12.dp))
+        .background(scheme.surfaceContainer).nestedScroll(ReasoningScrollBoundary)) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight)
-                .padding(end = 8.dp).testTag("reasoning-scroll")
+            contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight + 12.dp)
+                .testTag("reasoning-scroll")
         ) {
             items(chunks.size) { index ->
                 SelectionContainer {
@@ -83,14 +108,15 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false) {
                 }
             }
         }
-        Canvas(Modifier.matchParentSize().wrapContentWidth(Alignment.End).width(3.dp)
+        Canvas(Modifier.matchParentSize().padding(end = 8.dp, top = 6.dp, bottom = 6.dp)
+            .wrapContentWidth(Alignment.End).width(3.dp)
             .testTag("reasoning-scrollbar")) {
             if (!list.canScrollForward && !list.canScrollBackward) return@Canvas
             val info = list.layoutInfo
             val first = info.visibleItemsInfo.firstOrNull() ?: return@Canvas
             val last = info.visibleItemsInfo.last()
             val start = first.index + list.firstVisibleItemScrollOffset.toFloat() / first.size.coerceAtLeast(1)
-            val end = last.index + ((info.viewportEndOffset - last.offset).toFloat() /
+            val end = last.index + ((info.viewportEndOffset - info.afterContentPadding - last.offset).toFloat() /
                 last.size.coerceAtLeast(1)).coerceIn(0f, 1f)
             val visible = (end - start).coerceAtLeast(0f)
             val total = info.totalItemsCount.coerceAtLeast(1)

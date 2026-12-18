@@ -283,8 +283,8 @@ fun ChatScreen(
     val latest = messages.lastOrNull()
     val waiting = generating && latest?.role == MessageRole.ASSISTANT &&
         latest.status == MessageStatus.STREAMING && latest.content.isBlank()
-    // The list ends above the floating controls. Extra space centres the whole
-    // waiting bubble on a round display, including its title and streaming panel.
+    // Centre the waiting bubble on round screens. Reserve space only at the
+    // end of the content so older messages can scroll behind the controls.
     val waitingGap = if (waiting && round && waitingHeight > 0) with(density) {
         ((screenHeight - waitingHeight).toDp() / 2 - controlSpace - 2.dp).coerceAtLeast(0.dp)
     } else 0.dp
@@ -454,7 +454,6 @@ fun ChatScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
                     .testTag("chat-list")
-                    .padding(bottom = controlSpace)
                     .nestedScroll(manualScroll)
                     .onPreRotaryScrollEvent {
                         if (it.verticalScrollPixels != 0f) reading = true
@@ -470,7 +469,8 @@ fun ChatScreen(
                     start = contentPadding.calculateStartPadding(layoutDirection),
                     top = contentPadding.calculateTopPadding(),
                     end = contentPadding.calculateEndPadding(layoutDirection),
-                    bottom = if (generating) waitingGap else maxOf(contentPadding.calculateBottomPadding(), 74.dp)
+                    bottom = if (generating) controlSpace + waitingGap
+                        else maxOf(contentPadding.calculateBottomPadding(), 74.dp)
                 )
             ) {
                 item(key = "chat-title") {
@@ -534,6 +534,7 @@ fun ChatScreen(
                         tablePage = item.tablePage,
                         tableScrollState = tableScrollState,
                         reasoningExpanded = message.id in expandedReasoningIds,
+                        controlSpace = controlSpace,
                         assistantName = assistantName,
                         showReasoning = effectiveShowReasoning,
                         markdownEnabled = markdownEnabled,
@@ -571,8 +572,7 @@ fun ChatScreen(
             onPresenceChange = { bottomActionsPresent = it }
         )
         if (generating) {
-            // Both buttons live outside the scrolling viewport. Keep the round
-            // pair inside the lower chord and the rectangular stop above system UI.
+            // Keep the round pair inside the lower chord and the rectangular stop above system UI.
             Box(
                 Modifier.align(if (round) Alignment.BottomCenter else Alignment.BottomEnd)
                     .padding(bottom = stopInset, end = if (round) 0.dp else 16.dp)

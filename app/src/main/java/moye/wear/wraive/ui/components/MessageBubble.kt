@@ -55,6 +55,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
@@ -94,7 +95,8 @@ internal fun MessageBubble(
     bodyHasHeader: Boolean = false,
     bodyHasFooter: Boolean = false,
     tablePage: LargeTablePage? = null,
-    tableScrollState: ScrollState? = null
+    tableScrollState: ScrollState? = null,
+    controlSpace: Dp = 0.dp
 ) {
     if (message.role == MessageRole.TOOL) {
         ToolMessage(message, modifier)
@@ -213,7 +215,7 @@ internal fun MessageBubble(
                     }
                 )
                 if (reasoningExpanded) {
-                    ExpandedReasoning(message.reasoning, reveal)
+                    ExpandedReasoning(message.reasoning, reveal, controlSpace)
                 } else if (autoReasoningPreview) {
                     ReasoningStreamPanel(message.reasoning)
                 }

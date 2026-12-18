@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.wear.compose.material3.AppScaffold
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -163,6 +166,33 @@ class MessageReasoningUiTest {
         compose.onNodeWithTag("chat-floating-stop").assertIsDisplayed()
         header().performClick()
         compose.runOnIdle { assertEquals("Collapsing restores one FULL item", 3, list.layoutInfo.totalItemsCount) }
+    }
+
+    @Test
+    fun scrollingBeyondEitherReasoningEdgeNeverMovesChat() {
+        reply.value = reply.value.copy(content = "", reasoning = "推理\n".repeat(256) + "最后一行",
+            status = MessageStatus.STREAMING)
+        showChat()
+        header().performClick()
+        compose.onNodeWithTag("chat-list").performScrollToIndex(1)
+        val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
+        val start = compose.runOnIdle {
+            assertTrue("The outer list must have room to scroll both ways", list.canScrollBackward && list.canScrollForward)
+            list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        }
+        fun assertChatStill() {
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(start, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+        }
+        panel.performTouchInput { swipeDown(durationMillis = 100) }
+        assertChatStill()
+        panel.performTouchInput { swipeUp(durationMillis = 200) }
+        assertChatStill()
+        assertTrue(panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0)
+        panel.performScrollToIndex(1)
+        compose.onNodeWithText("最后一行", useUnmergedTree = true).assertIsDisplayed()
+        panel.performTouchInput { swipeUp(durationMillis = 100) }
+        assertChatStill()
     }
 
     @Test
