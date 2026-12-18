@@ -306,7 +306,7 @@ internal fun MessageBubble(
             }
             message.error?.takeIf { endsBubble }?.let {
                 Text(
-                    text = it,
+                    text = tr(it),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error
                 )

@@ -169,7 +169,7 @@ class MessageReasoningUiTest {
     }
 
     @Test
-    fun scrollingBeyondEitherReasoningEdgeNeverMovesChat() {
+    fun scrollingBeyondReasoningEdgesContinuesInChat() {
         reply.value = reply.value.copy(content = "", reasoning = "推理\n".repeat(256) + "最后一行",
             status = MessageStatus.STREAMING)
         showChat()
@@ -177,23 +177,23 @@ class MessageReasoningUiTest {
         val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
         val viewport = compose.onNodeWithTag("chat-list").fetchSemanticsNode().boundsInRoot
         assertTrue(panel.fetchSemanticsNode().boundsInRoot.height >= viewport.height * 0.75f)
-        val start = compose.runOnIdle {
-            assertTrue("The outer list must have room to scroll both ways", list.canScrollBackward && list.canScrollForward)
-            list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
-        }
-        fun assertChatStill() {
-            compose.waitForIdle()
-            compose.runOnIdle { assertEquals(start, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
-        }
-        panel.performTouchInput { swipeDown(durationMillis = 100) }
-        assertChatStill()
-        panel.performTouchInput { swipeUp(durationMillis = 200) }
-        assertChatStill()
+        fun position() = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+        val start = position()
+        panel.performTouchInput { swipeDown(durationMillis = 240) }
+        compose.waitForIdle()
+        val earlier = position()
+        assertTrue("Dragging past the start should reveal older chat", earlier != start)
+        panel.performTouchInput { swipeUp(durationMillis = 240) }
+        compose.waitForIdle()
         assertTrue(panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0)
+        assertEquals("An inner swipe should stay in the panel until its boundary", earlier, position())
         panel.performScrollToIndex(1)
-        compose.onNodeWithText("最后一行", useUnmergedTree = true).assertIsDisplayed()
-        panel.performTouchInput { swipeUp(durationMillis = 100) }
-        assertChatStill()
+        panel.performTouchInput { swipeUp(durationMillis = 150) }
+        compose.waitForIdle()
+        assertTrue("Dragging past the end should reveal newer chat", earlier != position())
+        // The outer list may carry the last line past the viewport after the fling.
+        val scroll = panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals(scroll.maxValue(), scroll.value(), 1f)
     }
 
     @Test

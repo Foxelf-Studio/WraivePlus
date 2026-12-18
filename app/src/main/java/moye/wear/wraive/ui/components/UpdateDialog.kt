@@ -1,5 +1,6 @@
 package moye.wear.wraive.ui.components
 
+import moye.wear.wraive.ui.tr
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -164,7 +165,7 @@ fun UpdateDownloadDialog(
             if (downloading != null) {
                 item(key = "download-progress") {
                     Text(
-                        text = "正在从 ${downloading.label} 下载 · $progress%",
+                        text = tr("正在从 ${downloading.label} 下载 · $progress%"),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -173,7 +174,7 @@ fun UpdateDownloadDialog(
             error?.let { message ->
                 item(key = "download-error") {
                     Text(
-                        text = message,
+                        text = tr(message),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )

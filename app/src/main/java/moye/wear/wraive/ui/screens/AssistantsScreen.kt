@@ -366,7 +366,7 @@ private fun AssistantEditorDialog(
                 )
             }
             error?.let {
-                item { Text(it, color = MaterialTheme.colorScheme.error) }
+                item { Text(tr(it), color = MaterialTheme.colorScheme.error) }
             }
             item {
                 SwitchButton(

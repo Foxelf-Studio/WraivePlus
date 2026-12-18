@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import moye.wear.wraive.AppGraph
+import moye.wear.wraive.ui.tr
 import moye.wear.wraive.audio.SpeechController
 import moye.wear.wraive.compat.DeviceCompatibility
 import moye.wear.wraive.model.ChatMessage
@@ -89,6 +90,11 @@ fun AppNavigation(graph: AppGraph) {
     val canGoBack = remember(backStackEntry) { navController.previousBackStackEntry != null }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val modelRequired = tr("请先为助手选择模型")
+    val copied = tr("已复制")
+    val shareImage = tr("分享图片")
+    val modelCount = tr("已获取 %d 个模型")
+    val speechExample = tr("你好，我是 Wraive。")
     val providers by graph.repository.providers.collectAsStateWithLifecycle()
     val models by graph.repository.models.collectAsStateWithLifecycle()
     val assistants by graph.repository.assistants.collectAsStateWithLifecycle()
@@ -198,7 +204,7 @@ fun AppNavigation(graph: AppGraph) {
     fun openNewConversation(assistantId: String, temporary: Boolean, quickAsk: Boolean = false) {
         val assistant = assistants.firstOrNull { it.id == assistantId } ?: return
         if (assistant.model == null) {
-            Toast.makeText(context, "请先为助手选择模型", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, modelRequired, Toast.LENGTH_SHORT).show()
             navController.navigate(Routes.ASSISTANTS)
             return
         }
@@ -516,7 +522,7 @@ fun AppNavigation(graph: AppGraph) {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                 as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("Wraive", message.content))
-                            Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
                         },
                         onSpeak = {
                             speech.speak(message.content, speechConfig) { context.showError(it) }
@@ -565,7 +571,7 @@ fun AppNavigation(graph: AppGraph) {
                                             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                                         }
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "分享图片"))
+                                    context.startActivity(Intent.createChooser(intent, shareImage))
                                 }
                             },
                         onDelete = {
@@ -623,7 +629,7 @@ fun AppNavigation(graph: AppGraph) {
                                             graph.repository.replaceProviderModels(provider.id, it)
                                             Toast.makeText(
                                                 context,
-                                                "已获取 ${it.size} 个模型",
+                                                modelCount.format(it.size),
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         }
@@ -762,7 +768,7 @@ fun AppNavigation(graph: AppGraph) {
                     config = speechConfig,
                     onSave = { scope.launch { graph.repository.upsertSpeechConfig(it) } },
                     onTest = {
-                        speech.speak("你好，我是 Wraive。", it) { error -> context.showError(error) }
+                        speech.speak(speechExample, it) { error -> context.showError(error) }
                     }
                 )
             }

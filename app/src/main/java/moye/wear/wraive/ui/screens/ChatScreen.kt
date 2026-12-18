@@ -483,7 +483,7 @@ fun ChatScreen(
                 item(key = "chat-title") {
                     ListHeader(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                         Text(
-                            conversation.title,
+                            tr(conversation.title),
                             color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 1
@@ -1174,7 +1174,7 @@ private fun ChatInputContent(
                                 }
                             }
                             attachmentError?.let { error ->
-                                item { Text(error, color = MaterialTheme.colorScheme.error) }
+                                item { Text(tr(error), color = MaterialTheme.colorScheme.error) }
                             }
                             if (quickPhrases.isNotEmpty()) {
                                 item {

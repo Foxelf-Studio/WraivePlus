@@ -41,6 +41,7 @@ import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.FullScreenEditor
 import moye.wear.wraive.ui.components.rememberDialogSession
 import moye.wear.wraive.ui.components.WearSelectionField
+import moye.wear.wraive.ui.components.WearSelectionDialog
 import moye.wear.wraive.ui.components.WearCheckboxButton
 import moye.wear.wraive.ui.components.WearTextField
 import moye.wear.wraive.ui.components.WearInfoCard
@@ -330,7 +331,7 @@ private fun ProviderEditorDialog(
                 WearTextField(body, { body = it }, "自定义请求体 JSON", 5)
             }
         }
-        error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        error?.let { item { Text(tr(it), color = MaterialTheme.colorScheme.error) } }
     }
 }
 
@@ -443,7 +444,7 @@ private fun ImportProviderDialog(
                     }
                 )
             }
-            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            error?.let { item { Text(tr(it), color = MaterialTheme.colorScheme.error) } }
         }
     }
 }
@@ -453,6 +454,43 @@ private fun ProviderProtocol.displayName(): String = when (this) {
     ProviderProtocol.OPENAI_RESPONSES -> "OpenAI Responses"
     ProviderProtocol.ANTHROPIC -> "Anthropic Messages"
     ProviderProtocol.GOOGLE -> "Google Gemini"
+}
+
+internal val contextLimits = mapOf("128k" to 128_000, "272k" to 272_000, "600k" to 600_000, "1M" to 1_000_000)
+internal val outputLimits = mapOf("4k" to 4_096, "8k" to 8_192, "16k" to 16_384, "32k" to 32_768, "64k" to 65_536)
+
+private fun ModelCapability.label() = when (this) {
+    ModelCapability.TEXT -> "文本"
+    ModelCapability.VISION -> "视觉识别"
+    ModelCapability.REASONING -> "推理思考"
+    ModelCapability.TOOLS -> "工具调用"
+    ModelCapability.WEB_SEARCH -> "联网搜索"
+    ModelCapability.IMAGE_GENERATION -> "图片生成"
+}
+
+@Composable
+internal fun TokenLimitField(
+    title: String, value: String, presets: Map<String, Int>, custom: Boolean,
+    onSelect: (Int?) -> Unit, onEdit: (String) -> Unit
+) {
+    var choosing by remember { mutableStateOf(false) }
+    val selected = if (custom) null else presets.entries.firstOrNull { it.value == value.toIntOrNull() }?.key
+    androidx.compose.foundation.layout.Column {
+        WearActionButton(label = title, onClick = { choosing = true },
+            secondary = selected?.let { "$it · $value" } ?: "自定义")
+        if (custom) {
+            WearTextField(value, { raw -> if (raw.all { it in '0'..'9' }) onEdit(raw) },
+                "自定义 Token 数", maxLines = 1)
+            if ((value.toIntOrNull() ?: 0) <= 0) {
+                Text(tr("请输入有效的正整数"), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+    WearSelectionDialog(
+        visible = choosing, title = title, selected = selected ?: "自定义",
+        options = presets.keys.toList() + "自定义", onDismiss = { choosing = false },
+        onSelect = { onSelect(presets[it]) }
+    )
 }
 
 @Composable
@@ -477,6 +515,8 @@ private fun ModelEditorDialog(
     var outputTokens by remember(session.revision) {
         mutableStateOf((original?.maxOutputTokens ?: 8_192).toString())
     }
+    var customContext by remember(session.revision) { mutableStateOf(contextTokens.toInt() !in contextLimits.values) }
+    var customOutput by remember(session.revision) { mutableStateOf(outputTokens.toInt() !in outputLimits.values) }
     var capabilities by remember(session.revision) {
         mutableStateOf(original?.capabilities ?: setOf(ModelCapability.TEXT))
     }
@@ -487,7 +527,7 @@ private fun ModelEditorDialog(
         title = original?.displayName ?: "添加模型",
         onDismiss = onDismiss,
         onClosed = onClosed,
-        saveEnabled = id.isNotBlank(),
+        saveEnabled = id.isNotBlank() && (contextTokens.toIntOrNull() ?: 0) > 0 && (outputTokens.toIntOrNull() ?: 0) > 0,
         onSave = {
             onSave(
                 ModelConfig(
@@ -495,8 +535,9 @@ private fun ModelEditorDialog(
                     providerId = provider.id,
                     displayName = displayName.trim().ifBlank { id.trim() },
                     capabilities = capabilities + ModelCapability.TEXT,
-                    maxContextTokens = contextTokens.toIntOrNull() ?: 128_000,
-                    maxOutputTokens = outputTokens.toIntOrNull() ?: 8_192,
+                    maxContextTokens = contextTokens.toInt(),
+                    maxOutputTokens = outputTokens.toInt(),
+                    enabled = original?.enabled ?: true,
                     sortOrder = original?.sortOrder ?: 0
                 )
             )
@@ -525,24 +566,24 @@ private fun ModelEditorDialog(
             )
         }
         if (showAdvanced) {
-            item {
-                WearTextField(
-                    contextTokens,
-                    { contextTokens = it },
-                    "上下文 Token"
-                )
+            item(key = "context-limit") {
+                TokenLimitField("上下文 Token", contextTokens, contextLimits, customContext,
+                    onSelect = { limit ->
+                        customContext = limit == null
+                        if (limit != null) contextTokens = limit.toString()
+                    }, onEdit = { contextTokens = it })
             }
-            item {
-                WearTextField(
-                    outputTokens,
-                    { outputTokens = it },
-                    "最大输出 Token"
-                )
+            item(key = "output-limit") {
+                TokenLimitField("最大输出 Token", outputTokens, outputLimits, customOutput,
+                    onSelect = { limit ->
+                        customOutput = limit == null
+                        if (limit != null) outputTokens = limit.toString()
+                    }, onEdit = { outputTokens = it })
             }
             ModelCapability.entries.filterNot { it == ModelCapability.TEXT }.forEach { capability ->
                 item(key = capability.name) {
                     WearCheckboxButton(
-                        label = capability.name.lowercase().replace('_', ' '),
+                        label = capability.label(),
                         checked = capability in capabilities,
                         onCheckedChange = {
                             capabilities = if (capability in capabilities) {

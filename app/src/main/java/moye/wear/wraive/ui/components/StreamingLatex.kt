@@ -28,6 +28,25 @@ internal class StreamingLatexPlugin(delegate: JLatexMathPlugin) : MarkwonPlugin 
 /** Supply the cell width before async math finishes, so Markwon can request the correct height. */
 internal class MarkdownTextView(context: android.content.Context) : TextView(context) {
     var onFormulaClick: ((String) -> Unit)? = null
+    var onMathLayoutChanged: (() -> Unit)? = null
+    private val notifyMathLayout = Runnable {
+        if (isAttachedToWindow && onMathLayoutChanged != null) {
+            forceLayout()
+            requestLayout()
+            onMathLayoutChanged?.invoke()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(notifyMathLayout)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // A table may re-enter the viewport with drawables completed while detached.
+        if (onMathLayoutChanged != null) postOnAnimation(notifyMathLayout)
+    }
     private var downFormula: JLatexAsyncDrawableSpan? = null
     private var downX = 0f
     private var downY = 0f
@@ -146,7 +165,13 @@ internal class MarkdownTextView(context: android.content.Context) : TextView(con
         // Explicitly notify the Compose parent even if TextView reused a layout.
         val drawableUpdate = text is Spanned && text === this.text
         super.setText(text, type)
-        if (drawableUpdate) requestLayout()
+        if (drawableUpdate) {
+            requestLayout()
+            if (onMathLayoutChanged != null) {
+                removeCallbacks(notifyMathLayout)
+                postOnAnimation(notifyMathLayout)
+            }
+        }
     }
 }
 

@@ -476,19 +476,194 @@ private val englishStrings = mapOf(
     "正在恢复…" to "Restoring…",
     "正在生成…" to "Generating…",
     "需要麦克风权限才能录音" to "Microphone permission is required to record",
+    "文本" to "Text",
+    "视觉识别" to "Vision",
+    "推理思考" to "Reasoning",
+    "工具调用" to "Tool calling",
+    "自定义" to "Custom",
+    "上下文 Token" to "Context tokens",
+    "自定义 Token 数" to "Custom token count",
+    "请输入有效的正整数" to "Enter a positive whole number",
+    "显示名称" to "Display name",
+    "思考强度" to "Reasoning effort",
+    "极低 · minimal" to "Minimal",
+    "低 · low" to "Low",
+    "中 · medium" to "Medium",
+    "高 · high" to "High",
+    "超高 · xhigh" to "Extra high",
+    "最高 · max" to "Maximum",
+    "加载更早消息" to "Load older messages",
+    "相册" to "Gallery",
+    "附件" to "Attachment",
+    "OpenAI 兼容" to "OpenAI compatible",
+    "快捷工具" to "Quick tools",
+    "选择供应商" to "Select provider",
+    "当前" to "Current",
+    "默认助手" to "Default assistant",
+    "转换规则" to "Transform rules",
+    "无法读取字体文件" to "Could not read the font file",
+    "仅深色下生效：表面跟随系统，强调色固定为品牌色" to "In dark mode, surfaces use system colors and accents use the brand color.",
+    "输入页按钮极简化" to "Minimal input buttons",
+    "输入页仅保留紧凑图标按钮：语音、拍照、相册、附件" to "Use compact icons for voice, camera, gallery and attachments.",
+    "无法创建备份文件" to "Could not create a backup file",
+    "无法读取备份文件" to "Could not read the backup file",
+    "无法读取导入文件" to "Could not read the import file",
+    "无法创建导出文件" to "Could not create an export file",
+    "Markdown 已导出" to "Markdown exported",
+    "HTML 已导出" to "HTML exported",
+    "导入失败" to "Import failed",
+    "添加记忆" to "Add memory",
+    "世界书条目" to "World book entry",
+    "条目" to "Entry",
+    "标题" to "Title",
+    "图片路径无效" to "Invalid image path",
+    "无效的图片数据" to "Invalid image data",
+    "没有可执行操作的应用" to "No app can perform this action",
+    "无法连接 GitHub / Gitee" to "Could not reach GitHub or Gitee",
+    "GitHub / Gitee 暂无发布版本" to "No releases on GitHub or Gitee",
+    "下载失败" to "Download failed",
+    "此设备没有可用的浏览器" to "No browser available on this device",
+    "更新" to "Updates",
+    "正在检查更新…" to "Checking for updates…",
+    "检查更新" to "Check for updates",
+    "GitHub / Gitee 双下载源" to "Available on GitHub and Gitee",
+    "更新日志" to "Changelog",
+    "更新主题" to "Release theme",
+    "查看更新历史" to "View update history",
+    "更新历史" to "Update history",
+    "前往关于页更新" to "Update from About",
+    "该来源尚未发布此版本" to "This release is not yet available here",
+    "已获取 %d 个模型" to "Fetched %d models",
+    "你好，我是 Wraive。" to "Hello, I'm Wraive.",
+    "中文" to "Chinese",
+    "英语" to "English",
+    "日语" to "Japanese",
+    "韩语" to "Korean",
+    "法语" to "French",
+    "德语" to "German",
+    "俄语" to "Russian",
+    "西班牙语" to "Spanish",
+    " · 生成中" to " · Generating",
+    " · 失败" to " · Failed",
+    " · 已停止" to " · Stopped",
+    "我忘记改应用内的更新日志了，这版补上了😂" to "I forgot to update the in-app changelog. Here it is 😂",
+    "优化使用体验，高效学习" to "A better experience for learning",
+    "新增会话时间轴，长按滚动条打开，可以快速定位以往对话" to "Long-press the scrollbar to find earlier prompts in the conversation timeline.",
+    "新增公式查看功能，点击公式即可进入，支持无界放大、拖动" to "Tap formulas to zoom and pan.",
+    "新增思考过程流式展示（此版本不够优雅，后续会优化）" to "Preview reasoning as it streams.",
+    "重做翻译工作台，译文可编辑，支持快速切换目标语言、添加预设语言，左滑删除预设" to "Edit translations, switch languages and swipe left to delete language presets.",
+    "翻译工作台新增特色档位\"文言文→白话文\"，文言字词快速翻译，支持多义输出" to "Translate Classical Chinese into modern Chinese with multiple meanings.",
+    "会话内输入消息按键改为双按钮，可快速切换思考与非思考模式" to "Switch reasoning on or off next to the input button.",
+    "快速问答模式和普通模式已合并" to "Quick questions and regular chats now share one mode.",
+    "主页UI优化，菜单移到上方" to "Moved the menu to the top of the home screen.",
+    "进一步优化进入长会话的流畅度，大幅降低卡顿" to "Reduced delays when opening long conversations.",
+    "部分界面底部的返回按钮替换成回到顶部" to "Some screens now have a back-to-top button.",
+    "修复全局搜索无法定位到原消息位置的问题" to "Global search now opens the matching message.",
+    "修复应用内更新无法完整显示更新日志的问题" to "Fixed incomplete release notes in the update dialog.",
+    "修复手机高密度屏幕下部分公式显示异常的问题" to "Fixed formula rendering on high-density phones.",
+    "菜单跟进了原项目的分类排序和快捷工具" to "Reorganized the menu and quick tools to match the upstream project.",
+    "新增了菜单内的快速问答模式，此模式关闭模型思考" to "Added quick questions without reasoning to the menu.",
+    "新增了首页的全局搜索快捷入口" to "Added a global search shortcut to the home screen.",
+    "新增了大部分按钮的触觉反馈" to "Added haptic feedback to most buttons.",
+    "新增“输入页按钮极简化”的开关，设置~外观与行为~对话行为-\"输入页按钮极简化\"" to "Added Minimal input buttons under Appearance and behavior.",
+    "修复了进入消息操作后返回会定位到底部的问题" to "Returning from message actions now preserves the reading position.",
+    "修复了下角标为字母时被错误显示的问题" to "Fixed rendering of letter subscripts.",
+    "修复了复杂公式无法正常显示的问题" to "Fixed complex formula layout.",
+    "修复了正在输出回复时，定位到底部的按钮位置被异常抬高的问题" to "Fixed the jump button position during streaming.",
+    "修复了软件内下载完更新后，如果没有被授权安装未知应用，打开之后返回应用需要重新下载一次的问题" to "The app now keeps the downloaded update while you grant installation permission.",
+    "修复了会话中还没滚动到输入按钮消失，定位到底部的按钮就出现了的问题" to "The jump button now waits for the input button to disappear.",
+    "修复了正在输出回复时，停止回答按钮会抽搐的问题" to "Fixed a jittery stop button during generation.",
+    "修复了部分返回、取消、保存按钮点击后没有返回动画的问题" to "Restored exit animations for back, cancel and save actions.",
+    "优化了会话消息过多时的卡顿问题" to "Improved scrolling in long conversations.",
+    "数学公式会针对设备ppi自适应调整大小" to "Formula size now adapts to display density.",
+    "定位底部按钮移到底部，长按可以直接打开输入窗口" to "Moved the jump button to the bottom. Hold it to open the composer.",
+    "历史对话会自动按照时间折叠" to "Grouped conversation history by date.",
+    "新增余额查询" to "Added balance checks.",
+    "新增思考强度切换" to "Added reasoning effort controls.",
+    "新增打开输入窗口不自动打开输入法的开关" to "Added an option to open the composer without opening the keyboard.",
+    "新增显示比例调整" to "Added display scaling.",
+    "对话内查看图片支持双指缩放" to "Pinch to zoom in on chat images.",
+    "新增深浅色主题切换" to "Added light and dark themes.",
+    "新增更新检查，支持Gitee/GitHub源" to "Check for updates on Gitee or GitHub.",
+    "输入消息时若返回，会自动保存草稿" to "Save drafts when leaving the composer.",
+    "输入消息页面新增选项“拍照”、“上传图片”" to "Take photos and upload images from the composer.",
+    "上传的附件支持一键清除" to "Clear all attachments in one tap.",
+    "语音输入新增支持DeepSeek ASR服务，填入API Key即可使用" to "Use DeepSeek ASR for voice input with an API key.",
+    "语音输入不支持系统识别的设备现不会直接闪退，改为报错提示" to "Show an error when system speech recognition is unavailable.",
+    "AI回复长表格不再因屏幕尺寸而被压缩，表格现已支持左右滑动" to "Scroll wide tables horizontally.",
+    "导入模型供应商配置删除了原项目的“相机扫码”、“从图片读取”功能。改为导出和导入加密的配置文本" to "Share and import provider settings as encrypted text.",
+    "设置~外观与行为~添加了“屏蔽右滑返回”功能" to "Added an option to disable swipe-back gestures in Appearance and behavior.",
+    "软件强调色改为#EEF3FF" to "Changed the accent color to #EEF3FF.",
+    "未填写 API Key" to "No API key configured",
+    "该来源没有提供安装包" to "No APK is available from this source",
+    "下载失败：响应为空" to "The download response was empty",
+    "下载的安装包不完整" to "The downloaded APK is incomplete",
+    "安装包无法解析" to "Cannot read the APK",
+    "安装包包名不一致" to "The APK package name does not match",
+    "安装包签名校验失败" to "APK signature verification failed",
+    "请在系统设置中允许安装未知应用后重试" to "Allow installation from this source in system settings and try again.",
+    "系统没有可用的安装器" to "No package installer available",
+    "导入文件为空" to "The import file is empty",
+    "压缩包中没有可识别的 JSON 数据" to "No readable JSON in the archive",
+    "没有识别到可导入的 Chatbox 或 Cherry Studio 数据" to "No Chatbox or Cherry Studio data found",
+    "无法判断备份来源，请选择 Chatbox 或 Cherry Studio 的 JSON/ZIP 备份" to "Choose a JSON or ZIP backup from Chatbox or Cherry Studio.",
+    "备份 JSON 根节点不是对象" to "The backup must contain a JSON object",
+    "备份中的 JSON 数据过大" to "The backup contains too much JSON data",
+    "备份中的单个 JSON 文件过大" to "A JSON file in the backup is too large",
+    "备份缺少数据" to "Missing backup data",
+    "分享文本为空" to "The shared text is empty",
+    "不是 Wraive 分享文本" to "This is not Wraive share text",
+    "分享文本解析失败" to "Cannot read the shared text",
+    "分享文本格式无效" to "Invalid share text format",
+    "分享文本已损坏" to "The shared text is corrupted",
+    "分享文本无法解密，可能已损坏或来自其他应用" to "This text could not be decrypted. It may be damaged or from another app.",
+    "没有正在进行的录音" to "No recording in progress",
+    "录音内容为空" to "The recording is empty",
+    "录音文件不存在" to "Recording file not found",
+    "请先填写转写服务 API Key" to "Enter a transcription API key first",
+    "转写服务没有返回文本" to "The transcription service returned no text",
+    "S3 Endpoint 必须使用 HTTPS" to "The S3 endpoint must use HTTPS",
+    "请填写 S3 Region" to "Enter an S3 region",
+    "请填写 S3 Bucket" to "Enter an S3 bucket",
+    "请填写备份对象路径" to "Enter a backup object path",
+    "请填写 Access Key ID" to "Enter your access key ID",
+    "请填写 Secret Access Key" to "Enter your secret access key",
+    "云备份加密密码至少 8 位" to "Use at least 8 characters for the cloud backup password",
+    "云备份文件无效" to "Invalid cloud backup",
+    "不是 Wraive 加密云备份" to "This is not an encrypted Wraive backup",
+    "助手不存在" to "Assistant not found",
+    "请先输入图片描述" to "Enter an image description first",
     "默认世界书" to "Default world book"
 )
 
-private fun english(text: String): String {
+internal fun english(text: String): String {
     englishStrings[text]?.let { return it }
     return when {
+        text.startsWith("下载失败：HTTP ") -> text.replace("下载失败：", "Download failed · ")
+        text.startsWith("不支持的备份版本 ") -> text.replace("不支持的备份版本 ", "Unsupported backup version ")
+        text.startsWith("S3 上传失败 HTTP ") -> text.replace("上传失败", "upload failed")
+        text.startsWith("S3 下载失败 HTTP ") -> text.replace("下载失败", "download failed")
+        text.contains("：供应商 ") && text.contains("，模型 ") -> text
+            .replace("：供应商 ", " · Providers ").replace("，模型 ", ", models ")
+            .replace("，助手 ", ", assistants ").replace("，会话 ", ", chats ").replace("，消息 ", ", messages ")
+        text.startsWith("发现新版本 v") -> "New version " + text.removePrefix("发现新版本 ")
+        text.startsWith("当前版本 v") -> "Current version " + text.removePrefix("当前版本 ")
+        text.startsWith("已是最新版本 v") -> "Up to date · " + text.removePrefix("已是最新版本 ")
+        text.startsWith("下载 v") -> "Download " + text.removePrefix("下载 ")
+        text.startsWith("更新 v") -> "Update " + text.removePrefix("更新 ")
+        text.endsWith(" 下载") -> "Download from " + text.removeSuffix(" 下载")
+        text.startsWith("打开 ") && text.endsWith(" 发布页") ->
+            "Open " + text.removePrefix("打开 ").removeSuffix(" 发布页") + " release page"
+        text.contains(" · 暂无安装包") -> text.replace("暂无安装包", "No APK available")
+        text.contains(" 暂无 v") -> text.replace(" 暂无 v", " has no v")
+        text.startsWith("正在从 ") && text.contains(" 下载 · ") ->
+            text.replace("正在从 ", "Downloading from ").replace(" 下载 · ", " · ")
         text.startsWith("选择 (") -> "Choose ${text.removePrefix("选择 ")}"
         text.startsWith("管理 ") -> "Manage ${text.removePrefix("管理 ")}"
         text.startsWith("附件 · ") -> "Attachment · ${text.removePrefix("附件 · ")}"
         text.startsWith("已选 ") -> "Selected ${text.removePrefix("已选 ").removeSuffix(" 个")}"
         text.startsWith("上次同步 ") -> "Last synced ${text.removePrefix("上次同步 ")}"
         text.startsWith("质量 · ") -> "Quality · ${text.removePrefix("质量 · ")}"
-        text.contains(" 个模型") -> text.replace(" 个模型", " models")
         text.contains(" 次请求") || text.contains(" 条消息") || text.contains(" 个会话") -> text
             .replace("次请求", "requests")
             .replace("条消息", "messages")
@@ -498,6 +673,7 @@ private fun english(text: String): String {
             .replace("输入 ", "Input ").replace("输出 ", "Output ").replace("缓存 ", "Cached ")
         text.contains(" 次 · ") && text.contains("tokens") -> text.replace(" 次 · ", " requests · ")
         text.startsWith("已获取 ") -> text.replace("已获取 ", "Fetched ").replace(" 个模型", " models")
+        text.contains(" 个模型") -> text.replace(" 个模型", " models")
         else -> text
     }
 }

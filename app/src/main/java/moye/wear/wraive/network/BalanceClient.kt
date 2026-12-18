@@ -2,7 +2,8 @@ package moye.wear.wraive.network
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import java.net.URI
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,12 +20,10 @@ sealed interface BalanceState {
     data class Failure(val message: String) : BalanceState
 }
 
-/**
- * Queries the account balance of the providers that expose a public balance endpoint.
- * Endpoints follow cc-switch's balance service; providers without one stay unsupported.
- */
+/** Official balance APIs first, then CC Switch's general template on the configured origin. */
 object BalanceClient {
     private val http: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
@@ -32,24 +31,43 @@ object BalanceClient {
     suspend fun query(provider: ProviderConfig): BalanceState = withContext(Dispatchers.IO) {
         val apiKey = provider.availableApiKeys().firstOrNull()
             ?: return@withContext BalanceState.Unavailable("未填写 API Key")
-        val host = runCatching { URI(provider.baseUrl).host?.lowercase() }.getOrNull()
+        val base = provider.baseUrl.trim().toHttpUrlOrNull()
             ?: return@withContext BalanceState.Unavailable("Base URL 无效")
-        runCatching {
-            when {
-                host.endsWith("api.deepseek.com") -> deepSeek(apiKey)
-                host.endsWith("openrouter.ai") -> openRouter(apiKey)
-                host.endsWith("api.siliconflow.cn") || host.endsWith("api.siliconflow.com") ->
-                    siliconFlow(apiKey)
-                host.endsWith("api.stepfun.com") || host.endsWith("api.stepfun.ai") ->
-                    stepFun(apiKey)
-                host.endsWith("api.novita.ai") -> novita(apiKey)
-                host.endsWith("api.xiaomimimo.com") -> mimo(apiKey)
-                else -> BalanceState.Unavailable("该供应商未提供余额接口")
+        try {
+            when (base.host) {
+                "api.deepseek.com" -> deepSeek(apiKey)
+                "openrouter.ai" -> openRouter(apiKey)
+                "api.siliconflow.cn", "api.siliconflow.com" -> siliconFlow(apiKey, base.host)
+                "api.stepfun.com", "api.stepfun.ai" -> stepFun(apiKey, base.host)
+                "api.novita.ai" -> novita(apiKey)
+                "api.xiaomimimo.com" -> mimo(apiKey)
+                else -> general(getJson(generalEndpoint(base), apiKey), provider.name)
             }
-        }.getOrElse { error ->
-            BalanceState.Failure(error.message ?: "余额查询失败")
+        } catch (error: BalanceHttpError) {
+            if (error.code == 404 || error.code == 405) BalanceState.Unavailable("该供应商未提供余额接口")
+            else BalanceState.Failure("HTTP ${error.code}")
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            BalanceState.Failure("余额查询失败")
         }
     }
+
+    internal fun generalEndpoint(base: HttpUrl): String = base.newBuilder()
+        .query(null).fragment(null)
+        .encodedPath(base.encodedPath.trimEnd('/') + "/user/balance")
+        .build().toString()
+
+    internal fun general(response: JsonObject, name: String): BalanceState {
+        val data = response.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+        val wallet = if (response.has("balance")) response else data
+        val balance = wallet?.string("balance")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            ?: return BalanceState.Unavailable("该供应商未提供余额接口")
+        val currency = wallet.string("currency")?.takeIf { it.isNotBlank() } ?: "USD"
+        return BalanceState.Amount(money(balance, currency), name)
+    }
+
+    private class BalanceHttpError(val code: Int) : Exception()
 
     private fun deepSeek(apiKey: String): BalanceState {
         val root = getJson("https://api.deepseek.com/user/balance", apiKey)
@@ -70,16 +88,16 @@ object BalanceClient {
         return BalanceState.Amount(money(credits - usage, "USD"), "OpenRouter")
     }
 
-    private fun siliconFlow(apiKey: String): BalanceState {
-        val cn = true
-        val root = getJson("https://api.siliconflow.cn/v1/user/info", apiKey)
+    private fun siliconFlow(apiKey: String, host: String): BalanceState {
+        val cn = host == "api.siliconflow.cn"
+        val root = getJson("https://$host/v1/user/info", apiKey)
         val data = root.getAsJsonObject("data") ?: error("响应缺少 data")
         val balance = data.double("totalBalance") ?: error("响应缺少 totalBalance")
         return BalanceState.Amount(money(balance, if (cn) "CNY" else "USD"), "SiliconFlow")
     }
 
-    private fun stepFun(apiKey: String): BalanceState {
-        val root = getJson("https://api.stepfun.com/v1/accounts", apiKey)
+    private fun stepFun(apiKey: String, host: String): BalanceState {
+        val root = getJson("https://$host/v1/accounts", apiKey)
         val balance = root.double("balance") ?: error("响应缺少 balance")
         return BalanceState.Amount(money(balance, "CNY"), "StepFun")
     }
@@ -111,8 +129,8 @@ object BalanceClient {
             .get()
             .build()
         http.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) error("HTTP ${response.code}")
+            if (!response.isSuccessful) throw BalanceHttpError(response.code)
+            val body = response.body.string()
             return JsonParser.parseString(body).asJsonObject
         }
     }

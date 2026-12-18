@@ -98,6 +98,7 @@ fun ConversationsScreen(
 ) {
     val listState = rememberTransformingLazyColumnState()
     val scope = rememberCoroutineScope()
+    val useChineseDates = tr("昨天") == "昨天"
     val deleteLabel = tr("删除会话")
     val manageLabel = tr("管理会话")
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -195,7 +196,7 @@ fun ConversationsScreen(
                 if (olderShown > 0) {
                     var currentDay: String? = null
                     older.take(olderShown).forEach { conversation ->
-                        val day = dayLabel(conversation.updatedAt)
+                        val day = dayLabel(conversation.updatedAt, useChineseDates)
                         if (day != currentDay) {
                             item(key = "day-$day") { WearSectionHeader(day) }
                             currentDay = day
@@ -438,14 +439,17 @@ private fun ConversationRow(
     }
 }
 
-private fun dayLabel(millis: Long): String {
+private fun dayLabel(millis: Long, chinese: Boolean): String {
     val zone = java.time.ZoneId.systemDefault()
     val date = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
     val today = java.time.LocalDate.now(zone)
     return when (java.time.temporal.ChronoUnit.DAYS.between(date, today).toInt()) {
         1 -> "昨天"
         2 -> "前天"
-        else -> if (date.year == today.year) {
+        else -> if (!chinese) {
+            date.format(java.time.format.DateTimeFormatter.ofPattern(
+                if (date.year == today.year) "MMM d" else "MMM d, yyyy", java.util.Locale.ENGLISH))
+        } else if (date.year == today.year) {
             "%d月%d日".format(date.monthValue, date.dayOfMonth)
         } else {
             "%d年%d月%d日".format(date.year, date.monthValue, date.dayOfMonth)

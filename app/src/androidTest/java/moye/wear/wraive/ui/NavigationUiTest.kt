@@ -2,6 +2,12 @@ package moye.wear.wraive.ui
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasSetTextAction
+import com.google.gson.Gson
+import moye.wear.wraive.data.ProviderShareCodec
+import moye.wear.wraive.ui.screens.ProviderDetailsScreen
+import moye.wear.wraive.model.ModelCapability
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -156,13 +162,58 @@ class NavigationUiTest {
     }
 
     @Test
+    fun tokenPresetsAndCustomLimitCanBeSavedInEitherLanguage() {
+        val provider = ProviderConfig(name = "Test", protocol = ProviderProtocol.OPENAI_CHAT, baseUrl = "https://example.invalid")
+        val original = ModelConfig(id = "preset-test", providerId = provider.id, displayName = "Model A")
+        var saved: ModelConfig? = null
+        val language = mutableStateOf("zh")
+        val gson = Gson()
+        val codec = ProviderShareCodec(gson)
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = language.value) {
+                AppScaffold {
+                    ProviderDetailsScreen(provider = provider, models = listOf(original), fetchingModels = false,
+                        gson = gson, shareCodec = codec, onSave = {}, onDelete = {}, onFetchModels = {},
+                        onSaveModel = { saved = it }, onDeleteModel = {})
+                }
+            }
+        }
+        fun clickLabel(value: String) {
+            scrollToText(value)
+            compose.onNodeWithText(value).performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        clickLabel("Model A")
+        clickLabel("高级设置")
+        clickLabel("上下文 Token")
+        clickLabel("272k")
+        scrollToText("272k · 272000")
+        clickLabel("最大输出 Token")
+        clickLabel("64k")
+        scrollToText("64k · 65536")
+        clickLabel("工具调用")
+        compose.runOnIdle { language.value = "en" }
+        scrollToText("Vision")
+        clickLabel("Maximum output tokens")
+        clickLabel("Custom")
+        scrollToText("65536")
+        compose.onNode(hasSetTextAction() and hasText("65536")).performTextReplacement("10001")
+        scrollToText("Cancel")
+        compose.onNodeWithText("Save").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        assertEquals(272000, saved?.maxContextTokens)
+        assertEquals(10001, saved?.maxOutputTokens)
+        assertEquals(setOf(ModelCapability.TEXT, ModelCapability.TOOLS), saved?.capabilities)
+    }
+
+    @Test
     fun changingBalanceProviderRefreshesTheOpenMenu() {
         val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication
         val graph = application.graph
         val original = graph.preferences.preferences.value
         val first = ProviderConfig(name = "测试甲", protocol = ProviderProtocol.OPENAI_CHAT,
             baseUrl = "https://example.invalid/v1")
-        val second = first.copy(id = java.util.UUID.randomUUID().toString(), name = "测试乙", apiKey = "fixture")
+        val second = first.copy(id = java.util.UUID.randomUUID().toString(), name = "测试乙", apiKey = "fixture", baseUrl = "invalid")
         try {
             runBlocking {
                 graph.repository.upsertProvider(first)
@@ -181,7 +232,7 @@ class NavigationUiTest {
             scrollToText(second.name)
             compose.onNodeWithText(second.name).performClick()
             compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText("该供应商未提供余额接口")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("Base URL 无效")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("测试乙 余额").assertIsDisplayed()
             compose.onNodeWithText("未填写 API Key").assertDoesNotExist()

@@ -20,6 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
@@ -170,6 +172,7 @@ private fun NativeMarkdownTextPrepared(
         !markdown.contains("![") && !markdown.contains("<img", ignoreCase = true)
     }
     var previewFormula by remember { mutableStateOf<FormulaPreview?>(null) }
+    val mathLayout = remember { mutableIntStateOf(0) }
     AndroidView(
         factory = { viewContext ->
             MarkdownTextView(viewContext).apply {
@@ -182,6 +185,7 @@ private fun NativeMarkdownTextPrepared(
             }
         },
         update = { textView ->
+            textView.onMathLayoutChanged = if (needsLatex) ({ mathLayout.intValue++ }) else null
             textView.onFormulaClick = { source ->
                 previewFormula = FormulaPreview(source, latexSizePx, textColor)
             }
@@ -207,10 +211,17 @@ private fun NativeMarkdownTextPrepared(
         },
         onReset = null,
         onRelease = {
+            it.onMathLayoutChanged = null
             it.onFormulaClick = null
             AsyncDrawableScheduler.unschedule(it)
         },
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().then(if (!needsLatex) Modifier else Modifier.layout { child, constraints ->
+            // Measure again when Markwon resolves a span while the chat is being
+            // relaid out. Reading in measure invalidates only this cell and its row.
+            mathLayout.intValue
+            val placeable = child.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        })
     )
     previewFormula?.let { formula -> FormulaViewer(formula) { previewFormula = null } }
 }

@@ -67,7 +67,7 @@ internal fun MarkdownTable(
         remember(table, textStyle, headerStyle, density) {
             val maxCellPx = with(density) { MAX_CELL_WIDTH.roundToPx() }
             val minCellPx = with(density) { MIN_CELL_WIDTH.roundToPx() }
-            val horizontalPaddingPx = with(density) { CELL_HORIZONTAL_PADDING.roundToPx() }
+            val horizontalPaddingPx = with(density) { CELL_HORIZONTAL_PADDING.roundToPx() * 2 }
             List(table.columns) { column ->
                 val cells = buildList {
                     add(table.header.getOrElse(column) { "" })

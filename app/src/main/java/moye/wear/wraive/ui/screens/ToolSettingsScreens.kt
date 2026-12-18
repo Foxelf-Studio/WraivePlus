@@ -133,7 +133,7 @@ private fun SearchEditor(
         item { WearTextField(apiKey, { apiKey = it }, "API Key", password = true) }
         item { WearTextField(limit, { limit = it }, "结果数量") }
         item { WearTextField(headers, { headers = it }, "自定义请求头 JSON", maxLines = 5) }
-        error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        error?.let { item { Text(tr(it), color = MaterialTheme.colorScheme.error) } }
         editorOnDelete?.let { action ->
             item {
                 WearActionButton(
@@ -244,7 +244,7 @@ private fun McpEditor(
         item { WearTextField(url, { url = it }, "服务器 URL") }
         item { WearTextField(timeout, { timeout = it }, "超时秒数") }
         item { WearTextField(headers, { headers = it }, "自定义请求头 JSON", maxLines = 5) }
-        error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+        error?.let { item { Text(tr(it), color = MaterialTheme.colorScheme.error) } }
         editorOnDelete?.let { action ->
             item {
                 WearActionButton("删除 MCP", action, icon = Icons.Default.Delete, primary = true)

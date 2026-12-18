@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import moye.wear.wraive.model.ChatMessage
+import moye.wear.wraive.model.MessageRole
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -29,6 +32,51 @@ import org.junit.Test
 
 class FormulaRenderUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun formulaCellsRetainTheirFullHeightWhenReasoningIsToggled() {
+        val expanded = mutableStateOf(false)
+        val body = """
+            | 物理量 | 定义 |
+            | --- | --- |
+            | 电势 | $\varphi=\frac{E_p}{q}$ |
+            | 电势差 | ${'$'}U_{AB}=\varphi_A-\varphi_B$ |
+            | 电势能 | ${'$'}E_p=q\varphi$ |
+            | 电场力做功 | ${'$'}W_{AB}=qU_{AB}$ |
+            | 匀强电场 | ${'$'}U=Ed$ |
+            | 点电荷电势 | $\varphi=k\frac{Q}{r}$ |
+        """.trimIndent()
+        val message = ChatMessage(id = "electric", conversationId = "test", role = MessageRole.ASSISTANT,
+            content = body, reasoning = "逐项检查公式。\n".repeat(80))
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    MessageBubble(message, true, true, {}, reasoningExpanded = expanded.value,
+                        onReasoningToggle = { expanded.value = !expanded.value })
+                }
+            }
+        }
+        repeat(4) {
+            compose.runOnIdle { expanded.value = true }
+            compose.runOnIdle { expanded.value = false }
+            compose.waitUntil(15_000) {
+                val spans = textViews(compose.activity.window.decorView).flatMap(::formulas)
+                spans.size == 6 && spans.all { it.drawable.hasResult() }
+            }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                textViews(compose.activity.window.decorView).filterIsInstance<MarkdownTextView>().forEach { view ->
+                    val available = view.height - view.compoundPaddingTop - view.compoundPaddingBottom
+                    assertTrue("Clipped table text: ${view.text}", view.layout.height <= available)
+                    formulas(view).forEach { span ->
+                        val bounds = requireNotNull(view.formulaBounds(span))
+                        assertTrue("Clipped ${view.text}: $bounds in ${view.height}",
+                            bounds.top >= -1 && bounds.bottom <= view.height + 1)
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     fun realProjectionReplyRendersAbsoluteValuesAndFitsIndentedCoordinates() {

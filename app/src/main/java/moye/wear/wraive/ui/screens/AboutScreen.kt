@@ -208,7 +208,7 @@ fun AboutScreen(httpClient: OkHttpClient) {
                 Text("v${current.version}", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 2.dp))
                 current.theme?.let { theme ->
-                    Text("更新主题：$theme", style = MaterialTheme.typography.bodySmall,
+                    Text(tr("更新主题") + " · " + tr(theme), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 4.dp))
                 }
@@ -250,7 +250,7 @@ fun AboutScreen(httpClient: OkHttpClient) {
                 item(key = "release-${release.version}") {
                     AboutPanel("v${release.version}", Icons.Default.History) {
                         release.theme?.let { theme ->
-                            Text("更新主题：$theme", style = MaterialTheme.typography.bodySmall,
+                            Text(tr("更新主题") + " · " + tr(theme), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(bottom = 4.dp))
                         }

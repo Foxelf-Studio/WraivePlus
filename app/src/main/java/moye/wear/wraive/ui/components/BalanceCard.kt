@@ -71,7 +71,7 @@ fun BalanceCard(
                 maxLines = 1
             )
             Text(
-                text = value,
+                text = tr(value),
                 style = MaterialTheme.typography.titleMedium,
                 color = valueColor,
                 maxLines = 2
