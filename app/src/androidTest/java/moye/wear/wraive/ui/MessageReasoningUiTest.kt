@@ -169,7 +169,12 @@ class MessageReasoningUiTest {
     }
 
     @Test
-    fun scrollingBeyondReasoningEdgesContinuesInChat() {
+    fun scrollingBeyondReasoningEdgesRespectsScreenShape() {
+        val config = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration
+        if (!config.isScreenRound && config.screenWidthDp.toFloat() / config.screenHeightDp !in 0.8f..1.25f) {
+            checkIndependentPhoneScrolling()
+            return
+        }
         reply.value = reply.value.copy(content = "", reasoning = "推理\n".repeat(256) + "最后一行",
             status = MessageStatus.STREAMING)
         showChat()
@@ -194,6 +199,32 @@ class MessageReasoningUiTest {
         // The outer list may carry the last line past the viewport after the fling.
         val scroll = panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertEquals(scroll.maxValue(), scroll.value(), 1f)
+    }
+
+    private fun checkIndependentPhoneScrolling() {
+        reply.value = reply.value.copy(content = "正文仍然可以单独滚动。\n".repeat(100),
+            reasoning = "推理\n".repeat(256) + "最后一行", status = MessageStatus.STREAMING)
+        showChat()
+        val chat = compose.onNodeWithTag("chat-list")
+        chat.performScrollToIndex(1)
+        header().performClick()
+        val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true).assertIsDisplayed()
+        fun chatPosition() = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+        fun innerPosition() = panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val start = chatPosition()
+        assertTrue("Outer chat must be able to move in both directions", list.canScrollBackward && list.canScrollForward)
+        panel.performTouchInput { swipeDown(durationMillis = 200) }
+        assertEquals("Top edge must keep chat still", start, chatPosition())
+        panel.performTouchInput { swipeUp(durationMillis = 240) }
+        compose.waitForIdle()
+        assertTrue("Inner scrolling must still work", innerPosition().value() > 0f)
+        assertEquals(start, chatPosition())
+        panel.performScrollToIndex(1)
+        panel.performTouchInput { swipeUp(durationMillis = 100) }
+        assertEquals("Bottom fling must keep chat still", start, chatPosition())
+        assertEquals(innerPosition().maxValue(), innerPosition().value(), 1f)
+        chat.performTouchInput { swipeUp(startY = height * 0.90f, endY = height * 0.78f) }
+        assertTrue("Dragging outside the panel must scroll the chat", start != chatPosition())
     }
 
     @Test

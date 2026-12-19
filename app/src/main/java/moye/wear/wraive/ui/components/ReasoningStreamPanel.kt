@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -48,6 +51,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.LocalReduceMotion
@@ -59,6 +63,16 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+
+// On long screens, keep any vertical motion left over at a panel edge
+// inside the panel, including fling velocity. Horizontal gestures pass through.
+private object PhoneReasoningScrollBoundary : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+        Velocity(0f, available.y)
+}
 
 /** Keep the outer message key and height stable even for very long explanations. */
 @Composable
@@ -93,7 +107,8 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, contr
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = if (LocalScreenRound.current) 10.dp else 0.dp)
         .onSizeChanged { panelSize = it }.bringIntoViewRequester(requester).clip(RoundedCornerShape(12.dp))
-        .background(scheme.surfaceContainer)) {
+        .background(scheme.surfaceContainer)
+        .then(if (watch) Modifier else Modifier.nestedScroll(PhoneReasoningScrollBoundary))) {
         LazyColumn(
             state = list,
             contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
