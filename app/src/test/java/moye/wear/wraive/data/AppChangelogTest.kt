@@ -5,6 +5,30 @@ import org.junit.Test
 
 class AppChangelogTest {
     @Test
+    fun release132MatchesApprovedChangelog() {
+        val release = appReleaseNotes.first()
+        assertEquals("1.3.2", release.version)
+        assertEquals("优化基础功能体验，修复上版带来的大片bug", release.theme)
+        assertEquals(listOf(
+            "修复了模型输出时极其卡顿的问题",
+            "修复输入框占位符位置异常的问题",
+            "修复会话时间轴打开时不会定位到最新消息的问题",
+            "修复了模型输出完毕后，会被强制定位到消息开头附近的问题",
+            "修复了消息末端文字被截断的问题",
+            "修复了切换供应商查询余额时不会立刻切换查询的问题",
+            "优化了流式思考展示的流畅度和动画效果",
+            "会话时间轴改成进入新界面",
+            "DeepSeek 官方接口启用原生标题生成，其他供应商沿用本地生成",
+            "为更改模型的上下文长度和输出长度上限添加了预设档位，可针对模型进行快速设置",
+            "汉化了模型能力选择界面",
+            "展开的思考过程将放在一个限高的多行文本框内",
+            "余额查询接入CC Switch的通用模板",
+            "极简按钮“语音输入”录制状态改成显示\"■ 12s\"",
+            "停止回答按钮改为悬浮按钮"
+        ), release.notes)
+    }
+
+    @Test
     fun release130ListsAllRequestedFeaturesAndFixes() {
         val notes130 = releaseNotesFor("1.3.0")
         assertEquals("优化使用体验，高效学习", notes130.theme)
@@ -26,7 +50,6 @@ class AppChangelogTest {
             ),
             notes130.notes
         )
-        assertEquals("1.3.1", appReleaseNotes.first().version)
         assertEquals("1.3.0", releaseNotesFor("1.3.0").version)
     }
 
@@ -35,7 +58,7 @@ class AppChangelogTest {
         val notes131 = releaseNotesFor("1.3.1")
         assertEquals("1.3.1", notes131.version)
         assertEquals(listOf("我忘记改应用内的更新日志了，这版补上了😂"), notes131.notes)
-        assertEquals(listOf("1.3.1", "1.3.0", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
+        assertEquals(listOf("1.3.2", "1.3.1", "1.3.0", "1.2.0", "1.1.1", "1.1.0", "1.0.0"),
             appReleaseNotes.map { it.version })
     }
 

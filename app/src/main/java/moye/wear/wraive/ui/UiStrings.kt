@@ -633,6 +633,22 @@ private val englishStrings = mapOf(
     "不是 Wraive 加密云备份" to "This is not an encrypted Wraive backup",
     "助手不存在" to "Assistant not found",
     "请先输入图片描述" to "Enter an image description first",
+    "优化基础功能体验，修复上版带来的大片bug" to "Improved core features and fixed bugs introduced in the previous release",
+    "修复了模型输出时极其卡顿的问题" to "Fixed severe lag while generating replies.",
+    "修复输入框占位符位置异常的问题" to "Aligned the input placeholder with the cursor.",
+    "修复会话时间轴打开时不会定位到最新消息的问题" to "The conversation timeline now opens at the newest message.",
+    "修复了模型输出完毕后，会被强制定位到消息开头附近的问题" to "Finishing a reply no longer jumps back toward the start of the message.",
+    "修复了消息末端文字被截断的问题" to "Fixed clipped text at the end of messages.",
+    "修复了切换供应商查询余额时不会立刻切换查询的问题" to "Switching providers now refreshes the balance immediately.",
+    "优化了流式思考展示的流畅度和动画效果" to "Smoothed streaming reasoning and its animations.",
+    "会话时间轴改成进入新界面" to "The conversation timeline now opens on a separate screen.",
+    "DeepSeek 官方接口启用原生标题生成，其他供应商沿用本地生成" to "The official DeepSeek API generates conversation titles. Other providers use local titles.",
+    "为更改模型的上下文长度和输出长度上限添加了预设档位，可针对模型进行快速设置" to "Added quick presets for model context and output token limits.",
+    "汉化了模型能力选择界面" to "Translated model capability labels into Chinese.",
+    "展开的思考过程将放在一个限高的多行文本框内" to "Expanded reasoning now appears in a scrollable text box with a height limit.",
+    "余额查询接入CC Switch的通用模板" to "Added the general CC Switch balance template.",
+    "极简按钮“语音输入”录制状态改成显示\"■ 12s\"" to "Minimal voice input buttons now show “■ 12s” while recording.",
+    "停止回答按钮改为悬浮按钮" to "The stop button now floats above the chat.",
     "默认世界书" to "Default world book"
 )
 
