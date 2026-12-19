@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.longClick
+import moye.wear.wraive.model.ChatMessage
+import moye.wear.wraive.model.MessageRole
 import com.google.gson.Gson
 import moye.wear.wraive.data.ProviderShareCodec
 import moye.wear.wraive.ui.screens.ProviderDetailsScreen
@@ -204,6 +209,59 @@ class NavigationUiTest {
         assertEquals(272000, saved?.maxContextTokens)
         assertEquals(10001, saved?.maxOutputTokens)
         assertEquals(setOf(ModelCapability.TEXT, ModelCapability.TOOLS), saved?.capabilities)
+    }
+
+    @Test
+    fun timelineIsAPageAndCanNavigateAcrossHistoryPages() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication
+        val graph = app.graph
+        val prefs = graph.preferences.preferences.value
+        val chat = Conversation(assistantId = "timeline", title = "时间轴测试", pinned = true)
+        val prompts = listOf("电势与电场有什么区别？", "推导匀强电场的公式", "计算两点间的电势差", "电场力做功的条件", "整理成复习表格")
+        val messages = List(60) { index ->
+            ChatMessage(conversationId = chat.id, role = MessageRole.USER, content = prompts[index % prompts.size],
+                createdAt = chat.createdAt + index * 60_000L)
+        }
+        try {
+            graph.preferences.update { it.copy(lastUpdateCheckAt = System.currentTimeMillis()) }
+            runBlocking {
+                graph.repository.upsertConversation(chat)
+                messages.forEach { graph.repository.upsertMessage(it) }
+            }
+            compose.setContent {
+                WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
+                    AppScaffold { AppNavigation(graph) }
+                }
+            }
+            scrollToText(chat.title)
+            compose.onNodeWithText(chat.title).performClick()
+            val indicator = compose.onNodeWithTag("chat-timeline-indicator")
+            fun openTimeline() {
+                indicator.performTouchInput { longClick() }
+                compose.waitUntil(8_000) {
+                    compose.onAllNodes(hasTestTag("chat-timeline-round-${messages.last().id}")).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag("chat-timeline").assertIsDisplayed()
+            }
+            openTimeline()
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("chat-list")).fetchSemanticsNodes().isEmpty() }
+            capture("timeline-newest")
+            goBack()
+            compose.onNodeWithTag("chat-list").assertIsDisplayed()
+            openTimeline()
+            val tag = "chat-timeline-round-${messages.first().id}"
+            compose.onAllNodes(hasScrollAction()).onLast().performScrollToNode(hasTestTag(tag))
+            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+            val target = "message-${messages.first().id}"
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(target)).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(target).assertIsDisplayed()
+            compose.onNodeWithTag("chat-timeline").assertDoesNotExist()
+        } finally {
+            graph.preferences.replace(prefs)
+            runBlocking { graph.repository.deleteConversation(chat.id) }
+        }
     }
 
     @Test

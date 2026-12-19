@@ -14,6 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -53,6 +58,38 @@ import kotlin.math.roundToInt
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReasoningStreamPanelTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun edgeStretchReboundsAndOnlyANewWatchDragCanMoveChat() {
+        lateinit var scope: kotlinx.coroutines.CoroutineScope
+        compose.setContent { scope = rememberCoroutineScope() }
+        for (watch in listOf(true, false)) {
+            for (direction in listOf(-1f, 1f)) {
+                val edge = ReasoningEdgeScroll(watch, scope, false).apply { height = 180 }
+                val delta = Offset(0f, direction * 30f)
+                compose.runOnIdle {
+                    edge.beginGesture(false, false)
+                    assertEquals(delta, edge.onPostScroll(delta, delta, NestedScrollSource.UserInput))
+                    assertTrue(edge.stretch * direction > 0)
+                    scope.launch { edge.onPreFling(Velocity.Zero) }
+                }
+                compose.mainClock.advanceTimeBy(1_000)
+                compose.runOnIdle {
+                    assertEquals(0f, edge.stretch, 0.001f)
+                    assertEquals(delta, edge.onPostScroll(Offset.Zero, delta, NestedScrollSource.SideEffect))
+                    assertTrue(edge.stretch * direction > 0)
+                }
+                compose.mainClock.advanceTimeBy(1_000)
+                compose.runOnIdle {
+                    assertEquals(0f, edge.stretch, 0.001f)
+                    edge.beginGesture(top = direction > 0, bottom = direction < 0)
+                    val blocked = edge.onPostScroll(Offset.Zero, delta, NestedScrollSource.UserInput)
+                    assertEquals(if (watch) Offset.Zero else delta, blocked)
+                    if (!watch) assertTrue(edge.stretch * direction > 0)
+                }
+            }
+        }
+    }
 
     @Test
     fun scrollbarKeepsItsLengthAtTheOneLineFinalChunk() {

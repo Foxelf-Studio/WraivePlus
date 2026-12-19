@@ -14,6 +14,8 @@ internal class DeepSeekStreamState(private val protocol: ProviderProtocol) {
     private var stepReasoning = ""
     private val blocks = sortedMapOf<Int, JsonObject>()
     private val inputs = mutableMapOf<Int, StringBuilder>()
+    var title: String? = null
+        private set
     var finished: Boolean = false
         private set
 
@@ -30,10 +32,17 @@ internal class DeepSeekStreamState(private val protocol: ProviderProtocol) {
         )
     }
 
+    private fun readTitle(payload: JsonObject?) {
+        val field = payload?.get("title") ?: return
+        if (!field.isJsonPrimitive || !field.asJsonPrimitive.isString) return
+        title = field.asString.trim().lineSequence().first().trim().ifBlank { return }
+    }
+
     private fun chatContent(root: JsonObject): JsonObject? {
         val choice = root.arrayOrNull("choices")?.firstOrNull()?.objectOrNull() ?: return null
         if (choice.string("finish_reason") != null) finished = true
         val delta = choice.objectOrNull("delta")
+        readTitle(delta)
         stepReasoning += delta?.string("reasoning_content").orEmpty()
         if (choice.objectOrNull("server_tool_event")?.string("type") == "step_reasoning_done") {
             stepReasoning = ""
@@ -55,6 +64,7 @@ internal class DeepSeekStreamState(private val protocol: ProviderProtocol) {
             }
             "response.completed", "response.incomplete" -> {
                 finished = true
+                readTitle(root.objectOrNull("response"))
                 return root.objectOrNull("response")?.arrayOrNull("output")
                     ?: JsonArray().apply { blocks.values.forEach(::add) }
             }
@@ -86,6 +96,7 @@ internal class DeepSeekStreamState(private val protocol: ProviderProtocol) {
             "content_block_stop" -> inputs.remove(index)?.let {
                 blocks[index]?.add("input", parseJson(it.toString()))
             }
+            "message_delta" -> readTitle(root.objectOrNull("delta"))
             "message_stop" -> {
                 finished = true
                 return JsonArray().apply { blocks.values.forEach(::add) }

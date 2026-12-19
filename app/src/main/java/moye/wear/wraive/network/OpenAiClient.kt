@@ -101,6 +101,7 @@ class OpenAiClient(
                 }
             }
             check(deepSeek == null || deepSeek.finished) { "DeepSeek 响应中断，请重试" }
+            if (request.generateTitle) deepSeek?.title?.let { emit(StreamEvent.ConversationTitle(it)) }
             emit(StreamEvent.Completed)
         } finally {
             call.cancel()
@@ -162,6 +163,7 @@ class OpenAiClient(
                 }
             }
             check(deepSeek == null || deepSeek.finished) { "DeepSeek 响应中断，请重试" }
+            if (request.generateTitle) deepSeek?.title?.let { emit(StreamEvent.ConversationTitle(it)) }
             emit(StreamEvent.Completed)
         } finally {
             call.cancel()

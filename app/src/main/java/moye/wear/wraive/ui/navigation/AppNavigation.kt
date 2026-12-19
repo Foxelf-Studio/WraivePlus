@@ -58,6 +58,9 @@ import moye.wear.wraive.ui.screens.SettingsSection
 import moye.wear.wraive.ui.screens.AssistantsScreen
 import moye.wear.wraive.ui.screens.BackupScreen
 import moye.wear.wraive.ui.screens.ChatScreen
+import moye.wear.wraive.ui.screens.ChatTimelineScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import moye.wear.wraive.ui.screens.CloudBackupScreen
 import moye.wear.wraive.ui.screens.ConversationActionsScreen
 import moye.wear.wraive.ui.screens.ConversationsScreen
@@ -220,6 +223,18 @@ fun AppNavigation(graph: AppGraph) {
             navController.navigate("${Routes.CHAT}/${conversation.id}") {
                 popUpTo(Routes.HOME)
             }
+            if (temporary) {
+                // A timeline or message actions page can dispose the chat UI
+                // without removing its back-stack entry. Keep the session alive.
+                navController.currentBackStackEntry?.lifecycle?.addObserver(LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_DESTROY) {
+                        graph.chatEngine.discardTemporary(conversation.id)
+                        temporaryConversations.remove(conversation.id)
+                        chatListStates.remove(conversation.id)
+                        chatScrollAnchors.remove(conversation.id)
+                    }
+                })
+            }
         }
     }
 
@@ -377,14 +392,6 @@ fun AppNavigation(graph: AppGraph) {
                 if (conversation == null) {
                     WearListScreen("会话不存在") {}
                 } else {
-                    if (conversation.temporary) {
-                        DisposableEffect(conversation.id) {
-                            onDispose {
-                                graph.chatEngine.discardTemporary(conversation.id)
-                                temporaryConversations.remove(conversation.id)
-                            }
-                        }
-                    }
                     val listState = remember(conversation.id) {
                         chatListStates.getOrPut(conversation.id) { LazyListState() }
                     }
@@ -491,21 +498,38 @@ fun AppNavigation(graph: AppGraph) {
                         onDismissInputButtonsTip = if (preferences.inputButtonsTipDismissed) null else ({
                             graph.preferences.update { it.copy(inputButtonsTipDismissed = true) }
                         }),
-                        loadTimelineMessages = {
-                            if (conversation.temporary) graph.chatEngine.observeMessages(conversation.id).first()
-                            else graph.repository.timelineMessages(conversation.id).map { round ->
-                                ChatMessage(id = round.id, conversationId = conversation.id,
-                                    role = MessageRole.USER, content = round.snippet, createdAt = round.createdAt)
-                            }
-                        },
-                        onNavigateToTimelineMessage = { messageId ->
-                            searchOpenGeneration++
-                            pendingSearchTarget = SearchTarget(
-                                conversation.id, messageId, null, searchOpenGeneration
-                            )
+                        onOpenTimeline = {
+                            chatScrollAnchors[conversation.id] =
+                                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                            navController.navigate("${Routes.TIMELINE}/${conversation.id}") { launchSingleTop = true }
                         }
                     )
                 }
+            }
+            composable("${Routes.TIMELINE}/{conversationId}") { entry ->
+                val id = entry.arguments?.getString("conversationId") ?: return@composable
+                val temporary = id in temporaryConversations
+                ChatTimelineScreen(
+                    loadMessages = {
+                        if (temporary) graph.chatEngine.observeMessages(id).first()
+                        else graph.repository.timelineMessages(id).map { round ->
+                            ChatMessage(id = round.id, conversationId = id, role = MessageRole.USER,
+                                content = round.snippet, createdAt = round.createdAt)
+                        }
+                    },
+                    onSelect = { messageId ->
+                        val generation = ++searchOpenGeneration
+                        scope.launch {
+                            val limit = if (temporary) null else
+                                graph.repository.messagePageLimitFor(id, messageId, MESSAGE_PAGE_SIZE)
+                            if (generation == searchOpenGeneration && navController.currentBackStackEntry == entry) {
+                                chatScrollAnchors.remove(id)
+                                pendingSearchTarget = SearchTarget(id, messageId, limit, generation)
+                                navController.popBackStack()
+                            }
+                        }
+                    }
+                )
             }
             composable("${Routes.MESSAGE_ACTIONS}/{conversationId}") { entry ->
                 val id = entry.arguments?.getString("conversationId")
@@ -874,6 +898,7 @@ private object Routes {
     const val HOME = "home"
     const val MENU = "menu"
     const val CHAT = "chat"
+    const val TIMELINE = "timeline"
     const val ARCHIVE = "archive"
     const val CONVERSATION_ACTIONS = "conversation-actions"
     const val MESSAGE_ACTIONS = "message-actions"

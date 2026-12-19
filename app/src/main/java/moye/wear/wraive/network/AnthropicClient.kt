@@ -76,11 +76,13 @@ class AnthropicClient(
                     val line = source.readUtf8Line()?.trim().orEmpty()
                     if (!line.startsWith("data:")) continue
                     val data = line.removePrefix("data:").trim()
+                    if (data == "[DONE]") break
                     parseChunk(data)?.let { emit(it) }
                     deepSeek?.consume(data)?.let { emit(it) }
                 }
             }
             check(deepSeek == null || deepSeek.finished) { "DeepSeek 响应中断，请重试" }
+            if (request.generateTitle) deepSeek?.title?.let { emit(StreamEvent.ConversationTitle(it)) }
             emit(StreamEvent.Completed)
         } finally {
             call.cancel()

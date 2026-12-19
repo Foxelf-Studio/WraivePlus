@@ -128,6 +128,27 @@ class DeepSeekToolsTest {
     }
 
     @Test
+    fun titlesUseProtocolSpecificMetadataAndNeverBecomeAssistantText() {
+        val chat = DeepSeekStreamState(ProviderProtocol.OPENAI_CHAT)
+        val data = """{"choices":[{"delta":{"title":" 北京天气 "},"finish_reason":"stop"}]}"""
+        chat.consume(data)
+        assertTrue(openAi.parseChatChunk(data).isEmpty())
+        assertEquals("北京天气", chat.title)
+        val messages = DeepSeekStreamState(ProviderProtocol.ANTHROPIC)
+        messages.consume("""{"type":"message_delta","delta":{"title":"天气预报"}}""")
+        messages.consume("""{"type":"message_stop"}""")
+        assertEquals("天气预报", messages.title)
+        val responses = DeepSeekStreamState(ProviderProtocol.OPENAI_RESPONSES)
+        responses.consume("""{"type":"response.completed","response":{"title":"天气查询","output":[]}}""")
+        assertEquals("天气查询", responses.title)
+        for (invalid in listOf("null", "{}", "123", "\"  \"")) {
+            val state = DeepSeekStreamState(ProviderProtocol.OPENAI_CHAT)
+            state.consume("""{"choices":[{"delta":{"title":$invalid},"finish_reason":"stop"}]}""")
+            assertEquals(null, state.title)
+        }
+    }
+
+    @Test
     fun chatRetainsServerSignatureAndOnlyFinalStepReasoning() {
         val state = DeepSeekStreamState(ProviderProtocol.OPENAI_CHAT)
         state.consume("""{"choices":[{"delta":{"reasoning_content":"searching"}}]}""")

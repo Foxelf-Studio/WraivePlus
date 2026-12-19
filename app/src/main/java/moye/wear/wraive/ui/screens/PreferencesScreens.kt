@@ -221,7 +221,7 @@ fun AppearanceScreen(
         item {
             PreferenceSwitch(
                 "自动标题",
-                "使用首条消息生成会话标题",
+                "DeepSeek 官方接口生成标题，其他服务使用首条消息",
                 preferences.autoTitle
             ) { checked -> onUpdate { it.copy(autoTitle = checked) } }
         }

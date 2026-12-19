@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -166,6 +168,34 @@ class MessageReasoningUiTest {
         compose.onNodeWithTag("chat-floating-stop").assertIsDisplayed()
         header().performClick()
         compose.runOnIdle { assertEquals("Collapsing restores one FULL item", 3, list.layoutInfo.totalItemsCount) }
+    }
+
+    @Test
+    fun flingReachingAnEdgeDoesNotMoveTheChat() {
+        reply.value = reply.value.copy(content = "", reasoning = "推理\n".repeat(256) + "最后一行",
+            status = MessageStatus.STREAMING)
+        showChat()
+        header().performClick()
+        val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
+        val start = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
+        fun checkEdge(bottom: Boolean) {
+            compose.waitForIdle()
+            val range = panel.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertEquals(if (bottom) range.maxValue() else 0f, range.value(), 1f)
+            compose.runOnIdle {
+                assertEquals("Fling escaped into chat", start, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset)
+            }
+        }
+        val height = panel.fetchSemanticsNode().boundsInRoot.height
+        panel.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, height * 0.55f) }
+        compose.waitForIdle()
+        panel.performTouchInput { swipeDown(startY = height * 0.25f, endY = height * 0.62f, durationMillis = 75) }
+        checkEdge(false)
+        panel.performScrollToIndex(1)
+        panel.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -height * 0.55f) }
+        compose.waitForIdle()
+        panel.performTouchInput { swipeUp(startY = height * 0.72f, endY = height * 0.35f, durationMillis = 75) }
+        checkEdge(true)
     }
 
     @Test

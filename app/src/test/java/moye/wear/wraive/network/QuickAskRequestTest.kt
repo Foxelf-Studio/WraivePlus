@@ -30,6 +30,19 @@ class QuickAskRequestTest {
     )
 
     @Test
+    fun titleOptionIsRestrictedToOfficialFirstRequestsAcrossAllThreeProtocols() {
+        protocols.forEach { protocol ->
+            val base = request(protocol, reasoning = false)
+            val titled = capture(base.copy(generateTitle = true))
+            assertEquals(parseJson("""{"enabled":true}"""), titled.get("title"))
+            assertFalse(capture(base.copy(provider = base.provider.copy(
+                customBody = mapOf("title" to mapOf("enabled" to true))))).has("title"))
+            assertFalse(capture(base.copy(provider = base.provider.copy(
+                baseUrl = "https://api.deepseek.com.example/v1"), generateTitle = true)).has("title"))
+        }
+    }
+
+    @Test
     fun quickAskOverridesEnabledThinkingAndCustomToolPayloadsInEveryProtocol() {
         protocols.forEach { protocol ->
             val base = request(protocol, reasoning = true)

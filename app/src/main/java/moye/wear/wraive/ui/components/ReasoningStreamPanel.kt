@@ -1,6 +1,11 @@
 package moye.wear.wraive.ui.components
 
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -38,6 +43,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -64,14 +75,101 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-// On long screens, keep any vertical motion left over at a panel edge
-// inside the panel, including fling velocity. Horizontal gestures pass through.
-private object PhoneReasoningScrollBoundary : NestedScrollConnection {
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-        Offset(0f, available.y)
+/** Decide ownership at the start of a drag. A fling reaching the edge never
+ * turns into a new outer-list gesture. */
+internal class ReasoningEdgeScroll(
+    private val watch: Boolean,
+    private val scope: CoroutineScope,
+    private val reduceMotion: Boolean
+) : NestedScrollConnection {
+    private var atTop = false
+    private var atBottom = false
+    private var handedOff = false
+    private var impacted = false
+    private var returning: Job? = null
+    var height = 1
+    var stretch by mutableFloatStateOf(0f)
+        private set
 
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
-        Velocity(0f, available.y)
+    fun beginGesture(top: Boolean, bottom: Boolean) {
+        atTop = top
+        atBottom = bottom
+        handedOff = false
+        impacted = false
+    }
+
+    private fun release() {
+        if (stretch == 0f || returning?.isActive == true) return
+        returning = scope.launch {
+            animate(stretch, 0f, animationSpec = spring(dampingRatio = 1f, stiffness = 380f)) { value, _ ->
+                stretch = value
+            }
+        }
+    }
+
+    private fun pull(delta: Float) {
+        if (reduceMotion || delta == 0f) return
+        returning?.cancel()
+        val distance = delta / height.coerceAtLeast(1)
+        stretch = (stretch + distance * 0.32f).coerceIn(-0.09f, 0.09f)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (handedOff) return Offset.Zero
+        if (consumed.y != 0f) {
+            atTop = false
+            atBottom = false
+            release()
+        }
+        val dy = available.y
+        if (dy == 0f) return Offset.Zero
+        if (watch && source == NestedScrollSource.UserInput &&
+            ((dy > 0f && atTop) || (dy < 0f && atBottom))) {
+            handedOff = true
+            release()
+            return Offset.Zero
+        }
+        if (source == NestedScrollSource.UserInput) {
+            pull(dy)
+        } else if (!impacted) {
+            impacted = true
+            pull(dy)
+            release()
+        }
+        return Offset(0f, dy)
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        release()
+        return Velocity.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        if (handedOff) return Velocity.Zero
+        if (!impacted && returning?.isActive != true) pull(available.y * 0.025f)
+        release()
+        return Velocity(0f, available.y)
+    }
+}
+
+@Composable
+private fun Modifier.reasoningEdges(list: LazyListState, watch: Boolean): Modifier {
+    val scope = rememberCoroutineScope()
+    val reduced = LocalReduceMotion.current
+    val edge = remember(list, watch, reduced) { ReasoningEdgeScroll(watch, scope, reduced) }
+    return this.onSizeChanged { edge.height = it.height }
+        .pointerInput(edge) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                edge.beginGesture(!list.canScrollBackward, !list.canScrollForward)
+            }
+        }
+        .nestedScroll(edge)
+        .graphicsLayer {
+            val amount = edge.stretch
+            transformOrigin = TransformOrigin(0.5f, if (amount > 0f) 0f else 1f)
+            scaleY = 1f + abs(amount)
+        }
 }
 
 /** Keep the outer message key and height stable even for very long explanations. */
@@ -107,13 +205,13 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, contr
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = if (LocalScreenRound.current) 10.dp else 0.dp)
         .onSizeChanged { panelSize = it }.bringIntoViewRequester(requester).clip(RoundedCornerShape(12.dp))
-        .background(scheme.surfaceContainer)
-        .then(if (watch) Modifier else Modifier.nestedScroll(PhoneReasoningScrollBoundary))) {
+        .background(scheme.surfaceContainer)) {
         LazyColumn(
             state = list,
+            overscrollEffect = null,
             contentPadding = PaddingValues(start = 8.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
             modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight)
-                .testTag("reasoning-scroll")
+                .reasoningEdges(list, watch).testTag("reasoning-scroll")
         ) {
             items(chunks.size) { index ->
                 SelectionContainer {

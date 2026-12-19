@@ -40,6 +40,11 @@ internal fun defaultDeepSeekTools(provider: ProviderConfig, modelId: String): Li
 /** Apply after customBody so Quick Ask cannot be switched back to thinking. */
 internal fun JsonObject.applyDeepSeekRequestPolicy(request: CompletionRequest) {
     if (!request.provider.isOfficialDeepSeek()) return
+    // Title generation shares the first completion. Apply after custom fields
+    // so disabled auto-titles and subsequent tool rounds cannot opt back in.
+    if (request.generateTitle) {
+        add("title", JsonObject().apply { addProperty("enabled", true) })
+    } else remove("title")
     if (request.forceDisableReasoning) {
         // Replace rather than merge, so custom budgets cannot survive Quick Ask.
         remove("thinking")

@@ -299,7 +299,7 @@ private val englishStrings = mapOf(
     "上下文压缩" to "Context compression",
     "接近模型限制时自动总结早期消息" to "Summarize older messages near the context limit",
     "自动标题" to "Automatic titles",
-    "使用首条消息生成会话标题" to "Create a title from the first message",
+    "DeepSeek 官方接口生成标题，其他服务使用首条消息" to "Use DeepSeek titles on the official API and the first message elsewhere",
     "自动朗读回复" to "Speak replies automatically",
     "使用当前语音服务朗读新回复" to "Read new replies using the active speech service",
     "触觉反馈" to "Haptic feedback",

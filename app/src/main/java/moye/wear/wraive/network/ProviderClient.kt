@@ -18,7 +18,8 @@ data class CompletionRequest(
     // Quick Ask must win over provider/assistant custom request-body overrides.
     val forceDisableReasoning: Boolean = false,
     /** Null preserves historical assistant/custom-body precedence. */
-    val reasoningOverride: Boolean? = null
+    val reasoningOverride: Boolean? = null,
+    val generateTitle: Boolean = false
 )
 
 interface ProviderClient {

@@ -34,6 +34,7 @@ import moye.wear.wraive.model.TokenUsage
 import moye.wear.wraive.model.ToolCall
 import moye.wear.wraive.model.ProviderMessageContent
 import moye.wear.wraive.network.AiGateway
+import moye.wear.wraive.network.isOfficialDeepSeek
 import moye.wear.wraive.network.CompletionRequest
 import moye.wear.wraive.network.ImageGenerationRequest
 import moye.wear.wraive.service.GenerationService
@@ -318,6 +319,10 @@ class ChatEngine(
             ).toMutableList()
             val tools = toolRuntime.prepare(assistant, provider, model)
             var finalPreview = ""
+            var generatedTitle: String? = null
+            var requestTitle = provider.isOfficialDeepSeek() && preferencesStore.preferences.value.autoTitle &&
+                !originalConversation.temporary && originalConversation.title == "新对话" &&
+                initialHistory.count { it.role == MessageRole.USER } == 1
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val messageId = UUID.randomUUID().toString()
@@ -359,8 +364,9 @@ class ChatEngine(
                             systemPrompt = systemPrompt,
                             messages = history,
                             toolDefinitions = tools.definitions,
-                        forceDisableReasoning = originalConversation.quickAsk,
-                        reasoningOverride = originalConversation.reasoningOverride
+                            forceDisableReasoning = originalConversation.quickAsk,
+                            reasoningOverride = originalConversation.reasoningOverride,
+                            generateTitle = requestTitle
                         )
                     ).collect { event ->
                         val now = SystemClock.elapsedRealtime()
@@ -389,6 +395,10 @@ class ChatEngine(
                                 usage = usage.merge(event.usage)
                                 false
                             }
+                            is StreamEvent.ConversationTitle -> {
+                                if (requestTitle) generatedTitle = event.title
+                                false
+                            }
                             StreamEvent.Completed -> false
                         }
                         if (publish) _activeMessages.value += originalConversation.id to active()
@@ -401,6 +411,7 @@ class ChatEngine(
                     // snapshot, including silence after the last reasoning delta.
                     _activeMessages.value += originalConversation.id to active()
                 }
+                requestTitle = false
                 val assistantMessage = active(MessageStatus.COMPLETE)
                 repository.upsertMessage(assistantMessage, originalConversation.temporary)
                 completedUsage += usage
@@ -439,7 +450,7 @@ class ChatEngine(
                 }
                 _activeMessages.value -= originalConversation.id
             }
-            finishConversation(originalConversation, initialHistory, finalPreview)
+            finishConversation(originalConversation, initialHistory, finalPreview, generatedTitle)
             if (
                 !originalConversation.temporary &&
                 assistant.memoryEnabled &&
@@ -617,20 +628,17 @@ class ChatEngine(
     private suspend fun finishConversation(
         conversation: Conversation,
         history: List<ChatMessage>,
-        preview: String
+        preview: String,
+        generatedTitle: String? = null
     ) {
         val current = repository.conversations.value.firstOrNull { it.id == conversation.id }
             ?: conversation
         val firstUser = history.firstOrNull { it.role == MessageRole.USER }?.content.orEmpty()
-        val title = if (
-            preferencesStore.preferences.value.autoTitle &&
-            current.title == "新对话" &&
-            firstUser.isNotBlank()
-        ) {
-            firstUser.lineSequence().first().take(24)
-        } else {
-            current.title
-        }
+        // Recheck the setting and latest saved name after streaming: the user
+        // may have renamed the conversation or disabled titles in the meantime.
+        val title = if (preferencesStore.preferences.value.autoTitle && current.title == "新对话") {
+            generatedTitle ?: firstUser.trim().lineSequence().first().take(24).ifBlank { current.title }
+        } else current.title
         repository.upsertConversation(
             current.copy(
                 title = title,

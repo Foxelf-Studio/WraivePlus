@@ -9,7 +9,6 @@ import android.speech.SpeechRecognizer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -97,8 +96,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -207,8 +204,7 @@ fun ChatScreen(
     onSearchTargetHandled: (String) -> Unit = {},
     minimalInputButtons: Boolean = false,
     onDismissInputButtonsTip: (() -> Unit)? = null,
-    loadTimelineMessages: (suspend () -> List<ChatMessage>)? = null,
-    onNavigateToTimelineMessage: ((String) -> Unit)? = null,
+    onOpenTimeline: () -> Unit = {},
     materializeAllBodyChunks: Boolean = false,
     initialReasoningEnabled: Boolean = false,
     onReasoningOverrideChange: ((Boolean) -> Unit)? = null,
@@ -407,26 +403,7 @@ fun ChatScreen(
     val jumpAvailable = messages.isNotEmpty() && !atBottom && (generating || !nearBottom)
     val scrolling by remember(state) { derivedStateOf { state.isScrollInProgress } }
     val jumpVisible = jumpAvailable && !scrolling
-    val timeline = remember(conversation.id) { MutableTransitionState(false) }
-    var timelineMessages by remember(conversation.id) { mutableStateOf<List<ChatMessage>?>(null) }
-    var timelineLoading by remember(conversation.id) { mutableStateOf(false) }
-    var timelineError by remember(conversation.id) { mutableStateOf(false) }
-    var timelineRetry by remember(conversation.id) { mutableIntStateOf(0) }
-    LaunchedEffect(conversation.id, timeline.targetState, timelineRetry) {
-        if (!timeline.targetState || loadTimelineMessages == null) return@LaunchedEffect
-        timelineLoading = true
-        timelineError = false
-        try {
-            timelineMessages = loadTimelineMessages()
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            timelineError = true
-        } finally {
-            timelineLoading = false
-        }
-    }
-    val timelineActive = !timeline.isIdle || timeline.targetState
+    val openTimeline by androidx.compose.runtime.rememberUpdatedState(onOpenTimeline)
     val viewportCoordinates = remember(conversation.id) { mutableStateOf<LayoutCoordinates?>(null) }
     val indicatorCoordinates = remember(conversation.id) { mutableStateOf<LayoutCoordinates?>(null) }
     val haptics = LocalHapticFeedback.current
@@ -439,19 +416,17 @@ fun ChatScreen(
                 trackBounds = {
                     val viewport = viewportCoordinates.value
                     val indicator = indicatorCoordinates.value
-                    if (timeline.currentState || timeline.targetState ||
-                        viewport?.isAttached != true || indicator?.isAttached != true
+                    if (viewport?.isAttached != true || indicator?.isAttached != true
                     ) null else viewport.localBoundingBoxOf(indicator)
                 },
                 onLongPress = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    timeline.targetState = true
+                    openTimeline()
                 }
             )
     ) {
         ScreenScaffold(
-            modifier = Modifier.fillMaxSize().hierarchicalFocusGroup(active = !timelineActive)
-                .then(if (timelineActive) Modifier.semantics { hideFromAccessibility() } else Modifier),
+            modifier = Modifier.fillMaxSize(),
             scrollState = state,
             // The actionable track stays visible at rest: the default scaffold slot fades out
             // when idle, which would leave a hidden long-press target.
@@ -566,7 +541,7 @@ fun ChatScreen(
             }
         }
         ChatBottomActions(
-            visible = !generating && (messages.isEmpty() || nearBottom) && !timelineActive,
+            visible = !generating && (messages.isEmpty() || nearBottom),
             reasoningEnabled = localReasoningEnabled,
             onReasoningToggle = {
                 val next = !localReasoningEnabled
@@ -686,31 +661,10 @@ fun ChatScreen(
             ChatTimelineIndicator(
                 state = state,
                 modifier = Modifier.align(Alignment.CenterEnd)
-                    .onGloballyPositioned { indicatorCoordinates.value = it }
-                    .then(if (timelineActive) Modifier.semantics { hideFromAccessibility() } else Modifier),
-                onOpen = { timeline.targetState = true }
+                    .onGloballyPositioned { indicatorCoordinates.value = it },
+                onOpen = onOpenTimeline
             )
         }
-        ChatTimelineOverlay(
-            visibility = timeline,
-            messages = if (timelineActive) (timelineMessages.orEmpty() + messages).distinctBy { it.id } else emptyList(),
-            hasOlderMessages = hasOlderMessages && loadTimelineMessages == null,
-            loading = timelineLoading,
-            loadError = timelineError,
-            onRetry = { timelineRetry++ },
-            onLoadOlderMessages = onLoadOlderMessages,
-            onSelect = { id ->
-                reading = true
-                val index = chatTimelineIndex(chatItems, id, hasOlderMessages)
-                timeline.targetState = false
-                if (index != null) {
-                    state.requestScrollToItem(index)
-                } else {
-                    onNavigateToTimelineMessage?.invoke(id)
-                }
-            },
-            onDismiss = { timeline.targetState = false }
-        )
     }
     ChatInputDialog(
         visible = showInput,

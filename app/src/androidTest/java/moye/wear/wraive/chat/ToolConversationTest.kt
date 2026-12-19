@@ -34,6 +34,74 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class ToolConversationTest {
     @Test
+    fun officialFirstReplySavesTitleAndLaterRepliesPreserveIt() = runBlocking {
+        val sent = mutableListOf<Boolean>()
+        withEngine(reply = { payload ->
+            sent += payload.getAsJsonObject("title")?.get("enabled")?.asBoolean == true
+            """{"choices":[{"delta":{"content":"正文"},"finish_reason":null}]}""" +
+                "\n\ndata: " + """{"choices":[{"delta":{"title":"天气查询"},"finish_reason":"stop"}]}"""
+        }, autoTitle = true, temporary = false) { engine, conversation ->
+            val graph = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication).graph
+            fun saved() = graph.repository.conversations.value.single { it.id == conversation.id }
+            engine.send(conversation, "明天会下雨吗？").join()
+            assertEquals("天气查询", saved().title)
+            assertEquals("正文", engine.observeMessages(conversation.id).first().last().content)
+            engine.send(saved(), "后天呢？").join()
+            assertEquals("天气查询", saved().title)
+            assertEquals(listOf(true, false), sent)
+        }
+    }
+
+    @Test
+    fun customBaseKeepsLocalTitleAndIgnoresRemoteMetadata() = runBlocking {
+        withEngine(reply = { payload ->
+            assertFalse(payload.has("title"))
+            """{"choices":[{"delta":{"content":"正文","title":"外部标题"},"finish_reason":"stop"}]}"""
+        }, autoTitle = true, temporary = false, baseUrl = "https://example.invalid/v1") { engine, conversation ->
+            engine.send(conversation, "本地标题\n其他内容").join()
+            val graph = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication).graph
+            assertEquals("本地标题", graph.repository.conversations.value.single { it.id == conversation.id }.title)
+        }
+    }
+
+    @Test
+    fun manualRenameWhileStreamingWinsOverDeepSeekTitle() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        withEngine(reply = {
+            started.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            """{"choices":[{"delta":{"title":"自动标题","content":"正文"},"finish_reason":"stop"}]}"""
+        }, autoTitle = true, temporary = false) { engine, conversation ->
+            val graph = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication).graph
+            val job = engine.send(conversation, "提问")
+            try {
+                withTimeout(10_000) { started.await() }
+                graph.repository.upsertConversation(conversation.copy(title = "我的标题"))
+            } finally {
+                release.countDown()
+            }
+            job.join()
+            assertEquals("我的标题", graph.repository.conversations.value.single { it.id == conversation.id }.title)
+        }
+    }
+
+    @Test
+    fun missingTitleFallsBackAndDisabledSettingLeavesTheNameAlone() = runBlocking {
+        for (enabled in listOf(true, false)) {
+            withEngine(reply = { payload ->
+                assertEquals(enabled, payload.has("title"))
+                """{"choices":[{"delta":{"content":"完成"},"finish_reason":"stop"}]}"""
+            }, autoTitle = enabled, temporary = false) { engine, conversation ->
+                engine.send(conversation, "首条消息\n后续内容").join()
+                val graph = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication).graph
+                val saved = graph.repository.conversations.value.single { it.id == conversation.id }
+                assertEquals(if (enabled) "首条消息" else "新对话", saved.title)
+            }
+        }
+    }
+
+    @Test
     fun continuesThroughSixToolRoundsAndOffersOfficialTools() = runBlocking {
         val requests = AtomicInteger()
         withEngine({ payload ->
@@ -123,6 +191,9 @@ class ToolConversationTest {
     private suspend fun withEngine(
         reply: (JsonObject) -> String,
         quickAsk: Boolean = false,
+        autoTitle: Boolean = false,
+        temporary: Boolean = true,
+        baseUrl: String = "https://api.deepseek.com",
         providerCustomBody: Map<String, Any?> = emptyMap(),
         assistantCustomBody: Map<String, Any?> = emptyMap(),
         verify: suspend (ChatEngine, Conversation) -> Unit
@@ -133,9 +204,9 @@ class ToolConversationTest {
         val gson = Gson()
         val preferences = PreferencesStore(context, gson)
         val originalPreferences = preferences.preferences.value
-        preferences.update { it.copy(backgroundGeneration = false, autoTitle = false, contextCompressionEnabled = false) }
+        preferences.update { it.copy(backgroundGeneration = false, autoTitle = autoTitle, contextCompressionEnabled = false) }
         val provider = ProviderConfig(name = "Test DeepSeek", protocol = ProviderProtocol.OPENAI_CHAT,
-            baseUrl = "https://api.deepseek.com", apiKey = "test-key", customBody = providerCustomBody)
+            baseUrl = baseUrl, apiKey = "test-key", customBody = providerCustomBody)
         val model = ModelConfig(id = "deepseek-flash", providerId = provider.id)
         // Client tool rounds mixed with native search require thinking in normal mode.
         // Quick Ask deliberately overrides this saved setting for that conversation only.
@@ -156,7 +227,7 @@ class ToolConversationTest {
             repository.upsertProvider(provider)
             repository.upsertModel(model)
             repository.upsertAssistant(assistant)
-            conversation = engine.createConversation(assistant.id, temporary = true, quickAsk = quickAsk)
+            conversation = engine.createConversation(assistant.id, temporary = temporary, quickAsk = quickAsk)
             verify(engine, conversation)
         } finally {
             conversation?.let {

@@ -145,6 +145,7 @@ data class Conversation(
 )
 
 sealed interface StreamEvent {
+    data class ConversationTitle(val title: String) : StreamEvent
     data class TextDelta(val text: String) : StreamEvent
     data class ReasoningDelta(val text: String) : StreamEvent
     data class ToolDelta(val call: ToolCall) : StreamEvent
