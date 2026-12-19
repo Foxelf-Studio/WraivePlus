@@ -303,7 +303,7 @@ fun AppNavigation(graph: AppGraph) {
                 MainMenuScreen(
                     onNewTemporaryConversation = { startConversation(true) },
                     onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
-                    onOpenAssistants = { navController.navigate(Routes.ASSISTANTS) },
+                    onOpenModelsAndAssistants = { navController.navigate(Routes.settings(SettingsSection.MODELS)) },
                     onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                     onOpenGlobalSearch = { navController.navigate(Routes.GLOBAL_SEARCH) },
                     onOpenTranslate = { navController.navigate(Routes.TRANSLATE) },
@@ -680,11 +680,10 @@ fun AppNavigation(graph: AppGraph) {
                 )
             }
             (listOf<SettingsSection?>(null) + SettingsSection.entries).forEach { section ->
-                val route = if (section == null) Routes.SETTINGS else "${Routes.SETTINGS}/${section.name}"
-                composable(route) {
+                composable(Routes.settings(section)) {
                     SettingsScreen(
                         section = section,
-                        onSection = { navController.navigate("${Routes.SETTINGS}/${it.name}") },
+                        onSection = { navController.navigate(Routes.settings(it)) },
                         onAbout = { navController.navigate(Routes.ABOUT) },
                         onProviders = { navController.navigate(Routes.PROVIDERS) },
                         onAssistants = { navController.navigate(Routes.ASSISTANTS) },
@@ -882,6 +881,7 @@ private object Routes {
     const val PROVIDER_DETAILS = "provider-details"
     const val ASSISTANTS = "assistants"
     const val SETTINGS = "settings"
+    fun settings(section: SettingsSection?) = if (section == null) SETTINGS else "$SETTINGS/${section.name}"
     const val ABOUT = "about"
     const val SEARCH = "search"
     const val MCP = "mcp"

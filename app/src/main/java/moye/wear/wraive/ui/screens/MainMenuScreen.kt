@@ -26,7 +26,7 @@ import moye.wear.wraive.ui.components.WearSectionHeader
 fun MainMenuScreen(
     onNewTemporaryConversation: () -> Unit = {},
     onOpenArchive: () -> Unit,
-    onOpenAssistants: () -> Unit,
+    onOpenModelsAndAssistants: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGlobalSearch: () -> Unit,
     onOpenTranslate: () -> Unit,
@@ -53,8 +53,8 @@ fun MainMenuScreen(
             WearActionButton("临时对话", onNewTemporaryConversation,
                 icon = Icons.Default.VisibilityOff, secondary = "关闭后不写入历史记录")
         }
-        item(key = "assistants") {
-            WearActionButton("管理助手", onOpenAssistants, icon = Icons.Default.AutoAwesome)
+        item(key = "models-and-assistants") {
+            WearActionButton(SettingsSection.MODELS.title, onOpenModelsAndAssistants, icon = Icons.Default.AutoAwesome)
         }
         item(key = "tools-header") { WearSectionHeader("快捷工具") }
         item(key = "global-search") {

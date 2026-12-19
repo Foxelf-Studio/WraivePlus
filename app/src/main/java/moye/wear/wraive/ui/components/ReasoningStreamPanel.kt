@@ -64,6 +64,9 @@ import kotlin.math.sqrt
 @Composable
 internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, controlSpace: Dp = 0.dp) {
     val chunks = remember(reasoning) { splitReasoning(reasoning) }
+    val starts = remember(chunks) {
+        chunks.runningFold(0) { offset, chunk -> offset + chunk.length }
+    }
     val list = rememberLazyListState()
     val scheme = MaterialTheme.colorScheme
     val configuration = LocalConfiguration.current
@@ -109,15 +112,30 @@ internal fun ExpandedReasoning(reasoning: String, reveal: Boolean = false, contr
             .testTag("reasoning-scrollbar")) {
             if (!list.canScrollForward && !list.canScrollBackward) return@Canvas
             val info = list.layoutInfo
-            val first = info.visibleItemsInfo.firstOrNull() ?: return@Canvas
-            val last = info.visibleItemsInfo.last()
-            val start = first.index + list.firstVisibleItemScrollOffset.toFloat() / first.size.coerceAtLeast(1)
-            val end = last.index + ((info.viewportEndOffset - info.afterContentPadding - last.offset).toFloat() /
-                last.size.coerceAtLeast(1)).coerceIn(0f, 1f)
-            val visible = (end - start).coerceAtLeast(0f)
-            val total = info.totalItemsCount.coerceAtLeast(1)
-            val thumb = (size.height * visible / total).coerceIn(min(10.dp.toPx(), size.height), size.height)
-            val top = (size.height - thumb) * (start / (total - visible).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+            val viewport = info.viewportEndOffset - info.afterContentPadding
+            val first = info.visibleItemsInfo.firstOrNull { it.offset + it.size > 0 } ?: return@Canvas
+            val last = info.visibleItemsInfo.lastOrNull { it.offset < viewport } ?: return@Canvas
+            if (info.totalItemsCount != chunks.size || viewport <= 0) return@Canvas
+
+            // A lazy list only measures visible chunks. A one-line tail cannot
+            // tell us how tall the rest is. Use the measured proportion for a
+            // single chunk and a stable thumb for multi-chunk text.
+            val minimum = min(10.dp.toPx(), size.height)
+            val thumb = if (chunks.size == 1) {
+                (size.height * viewport / first.size.coerceAtLeast(1)).coerceIn(minimum, size.height)
+            } else minimum
+
+            // Weight the hidden portions by source length, not by chunk count.
+            val before = starts[first.index] + chunks[first.index].length *
+                (-first.offset.toFloat() / first.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val after = reasoning.length - starts[last.index + 1] + chunks[last.index].length *
+                ((last.offset + last.size - viewport).toFloat() / last.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val progress = when {
+                !list.canScrollBackward -> 0f
+                !list.canScrollForward -> 1f
+                else -> before / (before + after).coerceAtLeast(0.001f)
+            }
+            val top = (size.height - thumb) * progress
             drawRect(scheme.outlineVariant)
             drawRect(scheme.primary, topLeft = Offset(0f, top),
                 size = androidx.compose.ui.geometry.Size(size.width, thumb))

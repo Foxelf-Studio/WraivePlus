@@ -207,6 +207,34 @@ class NavigationUiTest {
     }
 
     @Test
+    fun menuShortcutOpensModelSettingsAndReturnsDirectlyToMenu() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication
+        val original = app.graph.preferences.preferences.value
+        try {
+            app.graph.preferences.update { it.copy(lastUpdateCheckAt = System.currentTimeMillis()) }
+            compose.setContent {
+                WraiveTheme(dynamicColor = false, localeTag = "zh") {
+                    AppScaffold { AppNavigation(app.graph) }
+                }
+            }
+            scrollToEdge("打开菜单")
+            compose.onNodeWithContentDescription("打开菜单").performClick()
+            scrollToText("模型与助手")
+            compose.onNodeWithText("管理助手").assertDoesNotExist()
+            compose.onNodeWithText("模型与助手").performClick()
+            scrollToText("模型供应商")
+            compose.onNodeWithText("模型供应商").assertIsDisplayed()
+            scrollToText("助手")
+            compose.onNodeWithText("助手").assertIsDisplayed()
+            goBack()
+            scrollToText("临时对话")
+            compose.onNodeWithText("临时对话").assertIsDisplayed()
+        } finally {
+            app.graph.preferences.replace(original)
+        }
+    }
+
+    @Test
     fun changingBalanceProviderRefreshesTheOpenMenu() {
         val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as WraiveApplication
         val graph = application.graph
@@ -259,7 +287,7 @@ class NavigationUiTest {
                     CompositionLocalProvider(LocalWearBackAction provides { navigationBackCalls++ }) {
                         MainMenuScreen(
                             onOpenArchive = {},
-                            onOpenAssistants = {},
+                            onOpenModelsAndAssistants = {},
                             onOpenSettings = {},
                             onOpenGlobalSearch = {},
                             onOpenTranslate = {},

@@ -27,7 +27,7 @@ class NavigationFeaturesUiTest {
                     MainMenuScreen(
                         onNewTemporaryConversation = { temporaryConversation = true },
                         onOpenArchive = {},
-                        onOpenAssistants = {},
+                        onOpenModelsAndAssistants = {},
                         onOpenSettings = {},
                         onOpenGlobalSearch = {},
                         onOpenTranslate = {}
@@ -39,7 +39,8 @@ class NavigationFeaturesUiTest {
         compose.onNodeWithText("临时对话").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(temporaryConversation)
         compose.onNodeWithText("快速问答模式").assertDoesNotExist()
-        listOf("管理助手", "全局搜索", "翻译工作台", "归档会话", "设置").forEach { label ->
+        compose.onNodeWithText("管理助手").assertDoesNotExist()
+        listOf("模型与助手", "全局搜索", "翻译工作台", "归档会话", "设置").forEach { label ->
             compose.onNode(hasScrollAction()).performScrollToNode(hasText(label))
             compose.onNodeWithText(label).assertIsDisplayed()
         }

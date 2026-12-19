@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.material3.MaterialTheme
@@ -52,6 +53,41 @@ import kotlin.math.roundToInt
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReasoningStreamPanelTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun scrollbarKeepsItsLengthAtTheOneLineFinalChunk() {
+        var primary = Color.Unspecified
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, themeMode = "dark") {
+                primary = MaterialTheme.colorScheme.primary
+                ExpandedReasoning("推理\n".repeat(512) + "末尾")
+            }
+        }
+        val panel = compose.onNodeWithTag("reasoning-scroll", useUnmergedTree = true)
+        val track = compose.onNodeWithTag("reasoning-scrollbar", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        fun thumbRows(): List<Int> {
+            val bitmap = captureScreen()
+            return try {
+                (track.top.roundToInt() until track.bottom.roundToInt()).filter { y ->
+                    bitmap.getPixel(track.center.x.toInt(), y) == primary.toArgb()
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val start = thumbRows()
+        assertTrue(start.isNotEmpty())
+        assertEquals(track.top.roundToInt(), start.first())
+        panel.performScrollToIndex(1)
+        val middle = thumbRows()
+        panel.performScrollToIndex(2)
+        val end = thumbRows()
+        assertTrue(start.first() < middle.first() && middle.first() < end.first())
+        assertEquals(track.bottom.roundToInt() - 1, end.last())
+        assertEquals(start.size.toFloat(), middle.size.toFloat(), 1f)
+        assertEquals(start.size.toFloat(), end.size.toFloat(), 1f)
+    }
 
     @Test
     fun previewUsesThreeRoundRowsOrFiveSquareRowsAndReducesRowsToFitTheScreen() {
