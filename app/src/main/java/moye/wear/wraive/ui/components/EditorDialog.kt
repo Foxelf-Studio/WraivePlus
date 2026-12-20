@@ -124,6 +124,7 @@ fun FullScreenEditor(
     onSave: () -> Unit,
     saveEnabled: Boolean = true,
     onClosed: () -> Unit = {},
+    marqueeTitle: Boolean = false,
     content: WearFisheyeScope.() -> Unit
 ) {
     val afterClose = rememberUpdatedState(onClosed)
@@ -134,6 +135,7 @@ fun FullScreenEditor(
         DisposableEffect(Unit) { onDispose { if (!isVisible.value) afterClose.value() } }
         WearListScreen(
             title = title,
+            marqueeTitle = marqueeTitle,
             edgeButton = {
                 EdgeButton(
                     onClick = { if (visible) onSave() },

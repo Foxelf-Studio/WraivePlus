@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -30,10 +31,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.LocalReduceMotion
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.Text
 import moye.wear.wraive.R
 import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.tr
@@ -46,7 +52,9 @@ internal fun ChatBottomActions(
     onReasoningToggle: () -> Unit,
     onInput: () -> Unit,
     modifier: Modifier = Modifier,
-    onPresenceChange: (Boolean) -> Unit = {}
+    onPresenceChange: (Boolean) -> Unit = {},
+    effortLabel: String? = null,
+    onReasoningLongClick: (() -> Unit)? = null
 ) {
     val reduceMotion = LocalReduceMotion.current
     val reportPresence = rememberUpdatedState(onPresenceChange)
@@ -73,19 +81,63 @@ internal fun ChatBottomActions(
                 Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
                     .background(if (reasoningEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .hapticTap()
-                    .toggleable(reasoningEnabled, enabled = visible, role = Role.Switch,
-                        onValueChange = { onReasoningToggle() })
+                    .hapticTap(visible)
+                    .then(
+                        if (onReasoningLongClick != null) {
+                            Modifier
+                                .combinedClickable(
+                                    enabled = visible,
+                                    role = Role.Switch,
+                                    onClick = onReasoningToggle,
+                                    onLongClick = onReasoningLongClick
+                                )
+                                .semantics {
+                                    toggleableState = ToggleableState(reasoningEnabled)
+                                }
+                        } else {
+                            Modifier.toggleable(
+                                reasoningEnabled,
+                                enabled = visible,
+                                role = Role.Switch,
+                                onValueChange = { onReasoningToggle() }
+                            )
+                        }
+                    )
                     .testTag("chat-reasoning-toggle"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painterResource(if (reasoningEnabled) R.drawable.deepthink_on else R.drawable.deepthink_off),
-                    contentDescription = "DeepThink",
-                    tint = if (reasoningEnabled) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(28.dp)
-                )
+                if (reasoningEnabled && !effortLabel.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.deepthink_on),
+                            contentDescription = "DeepThink",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = effortLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                letterSpacing = 0.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else {
+                    Icon(
+                        painterResource(if (reasoningEnabled) R.drawable.deepthink_on else R.drawable.deepthink_off),
+                        contentDescription = "DeepThink",
+                        tint = if (reasoningEnabled) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
             Box(
                 Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))

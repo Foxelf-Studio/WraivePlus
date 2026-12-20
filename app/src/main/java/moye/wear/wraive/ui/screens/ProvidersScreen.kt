@@ -152,7 +152,13 @@ fun ProviderDetailsScreen(
         }
         models.forEach { model ->
             item(key = "model:${model.id}") {
-                WearActionButton(model.displayName, { editingModel = model }, secondary = model.id)
+                WearActionButton(
+                    model.displayName,
+                    { editingModel = model },
+                    secondary = model.id,
+                    marqueeLabel = true,
+                    marqueeSecondary = true
+                )
             }
         }
         item(key = "management-title") { WearSectionHeader("管理") }
@@ -525,6 +531,7 @@ private fun ModelEditorDialog(
     FullScreenEditor(
         visible = visible,
         title = original?.displayName ?: "添加模型",
+        marqueeTitle = original != null,
         onDismiss = onDismiss,
         onClosed = onClosed,
         saveEnabled = id.isNotBlank() && (contextTokens.toIntOrNull() ?: 0) > 0 && (outputTokens.toIntOrNull() ?: 0) > 0,

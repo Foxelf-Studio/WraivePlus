@@ -48,8 +48,12 @@ class ReasoningRequestPolicyTest {
             assertEquals(false, parseJson(encoded).asJsonObject.get("reasoningOverride").asBoolean)
             val decoded = gson.fromJson(encoded, Conversation::class.java)
             assertEquals(false, decoded.reasoningOverride)
+            assertNull(decoded.reasoningEffortOverride)
             assertTrue(decoded.quickAsk)
             assertEquals("old-chat", decoded.id)
+            val withEffort = decoded.copy(reasoningEffortOverride = moye.wear.wraive.model.ReasoningEffort.XHIGH)
+            val effortDecoded = gson.fromJson(gson.toJson(withEffort), Conversation::class.java)
+            assertEquals(moye.wear.wraive.model.ReasoningEffort.XHIGH, effortDecoded.reasoningEffortOverride)
         }
     }
 

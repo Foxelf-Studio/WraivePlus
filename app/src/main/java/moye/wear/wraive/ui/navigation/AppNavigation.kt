@@ -447,10 +447,36 @@ fun AppNavigation(graph: AppGraph) {
                             ?.reasoningEnabled ?: false,
                         onReasoningOverrideChange = { enabled ->
                             if (conversation.temporary) {
-                                temporaryConversations[conversation.id] = conversation.copy(quickAsk = false, reasoningOverride = enabled)
+                                val current = temporaryConversations[conversation.id] ?: conversation
+                                temporaryConversations[conversation.id] = current.copy(quickAsk = false, reasoningOverride = enabled)
                             } else scope.launch {
                                 graph.chatEngine.setReasoningOverride(conversation, enabled)
                             }
+                        },
+                        initialReasoningEffort = assistants.firstOrNull { it.id == conversation.assistantId }
+                            ?.reasoningEffort ?: moye.wear.wraive.model.ReasoningEffort.HIGH,
+                        onReasoningEffortChange = { effort ->
+                            if (conversation.temporary) {
+                                val current = temporaryConversations[conversation.id] ?: conversation
+                                temporaryConversations[conversation.id] = current.copy(
+                                    quickAsk = if (effort != null) false else current.quickAsk,
+                                    reasoningEffortOverride = effort
+                                )
+                            } else scope.launch {
+                                graph.chatEngine.setReasoningEffortOverride(conversation, effort)
+                            }
+                        },
+                        onEditLastUserMessage = { message, content ->
+                            val active = if (conversation.temporary) {
+                                temporaryConversations[conversation.id] ?: conversation
+                            } else conversation
+                            graph.chatEngine.editAndResendUserMessage(active, message, content)
+                        },
+                        onRegenerateLast = {
+                            val active = if (conversation.temporary) {
+                                temporaryConversations[conversation.id] ?: conversation
+                            } else conversation
+                            graph.chatEngine.regenerate(active)
                         },
                         messages = messages,
                         quickPhrases = quickPhrases,
@@ -552,10 +578,11 @@ fun AppNavigation(graph: AppGraph) {
                             speech.speak(message.content, speechConfig) { context.showError(it) }
                         },
                         onEdit = { content ->
-                            scope.launch {
-                                graph.chatEngine.editUserMessage(conversation, message, content)
-                                navController.popBackStack()
-                            }
+                            val active = if (conversation.temporary) {
+                                temporaryConversations[conversation.id] ?: conversation
+                            } else conversation
+                            graph.chatEngine.editAndResendUserMessage(active, message, content)
+                            navController.popBackStack()
                         },
                         onBranch = {
                             scope.launch {
