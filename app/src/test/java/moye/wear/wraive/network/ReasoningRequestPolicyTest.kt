@@ -130,7 +130,7 @@ class ReasoningRequestPolicyTest {
     }
 
     @Test
-    fun nullOverrideKeepsAssistantDefaultsWithoutAddingDisabledFields() = runBlocking {
+    fun nullOverrideExplicitlyDisablesReasoningWhenAssistantReasoningIsOff() = runBlocking {
         cases.forEach { (protocol, model) ->
             MockWebServer().use { server ->
                 server.start()
@@ -140,11 +140,33 @@ class ReasoningRequestPolicyTest {
                     server.enqueue(response(protocol))
                     client.stream(base.copy(assistant = base.assistant.copy(reasoningEnabled = enabled))).toList()
                     val payload = parseJson(requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)).body.readUtf8()).asJsonObject
-                    if (!enabled) {
-                        assertFalse(payload.has("thinking"))
-                        assertFalse(payload.has("reasoning"))
-                        assertFalse(payload.has("reasoning_effort"))
-                        assertFalse(payload.objectOrNull("generationConfig")?.has("thinkingConfig") == true)
+                    if (!enabled) when (protocol) {
+                        ProviderProtocol.OPENAI_CHAT -> {
+                            assertEquals("none", payload.string("reasoning_effort"))
+                            assertFalse(payload.has("thinking"))
+                            assertFalse(payload.has("reasoning"))
+                        }
+                        ProviderProtocol.OPENAI_RESPONSES -> {
+                            assertEquals(parseJson("""{"effort":"none"}"""), payload.get("reasoning"))
+                            assertFalse(payload.has("thinking"))
+                            assertFalse(payload.has("reasoning_effort"))
+                        }
+                        ProviderProtocol.ANTHROPIC -> {
+                            assertEquals(parseJson("""{"type":"disabled"}"""), payload.get("thinking"))
+                            assertFalse(payload.has("reasoning"))
+                            assertFalse(payload.has("reasoning_effort"))
+                        }
+                        ProviderProtocol.GOOGLE -> {
+                            val thinking = payload.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig")
+                            assertEquals(false, thinking.get("includeThoughts").asBoolean)
+                            if (model.contains("gemini-3")) {
+                                assertEquals("MINIMAL", thinking.string("thinkingLevel"))
+                                assertFalse(thinking.has("thinkingBudget"))
+                            } else {
+                                assertEquals(0, thinking.int("thinkingBudget"))
+                                assertFalse(thinking.has("thinkingLevel"))
+                            }
+                        }
                     } else when (protocol) {
                         ProviderProtocol.OPENAI_CHAT -> assertEquals("high", payload.string("reasoning_effort"))
                         ProviderProtocol.OPENAI_RESPONSES -> assertEquals("high", payload.getAsJsonObject("reasoning").string("effort"))

@@ -51,7 +51,7 @@ class AnthropicClient(
                         addProperty("budget_tokens", effort.budgetTokens())
                     })
                 }
-            } else if (request.provider.isOfficialDeepSeek()) {
+            } else {
                 add("thinking", JsonObject().apply { addProperty("type", "disabled") })
             }
             if (request.toolDefinitions.isNotEmpty()) {

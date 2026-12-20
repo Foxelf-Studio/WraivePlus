@@ -377,7 +377,7 @@ class ChatEngine(
                                 }
                                 content.append(event.text, now)
                             }
-                            is StreamEvent.ReasoningDelta -> if (!originalConversation.quickAsk && originalConversation.reasoningOverride != false) {
+                            is StreamEvent.ReasoningDelta -> if (reasoningEnabled) {
                                 if (event.text.isNotEmpty() && reasoningStartedAt == 0L) {
                                     reasoningStartedAt = now
                                 }

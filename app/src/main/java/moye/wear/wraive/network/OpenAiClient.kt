@@ -70,6 +70,8 @@ class OpenAiClient(
                 }
             } else if (officialDeepSeek) {
                 add("thinking", JsonObject().apply { addProperty("type", "disabled") })
+            } else {
+                addProperty("reasoning_effort", "none")
             }
             add("messages", chatMessages(request))
             if (request.toolDefinitions.isNotEmpty()) add("tools", JsonArray().apply {
@@ -125,7 +127,7 @@ class OpenAiClient(
                         else effort.openAiValue()
                     )
                 })
-            } else if (request.provider.isOfficialDeepSeek()) {
+            } else {
                 add("reasoning", JsonObject().apply { addProperty("effort", "none") })
             }
             add("input", responsesInput(request))
