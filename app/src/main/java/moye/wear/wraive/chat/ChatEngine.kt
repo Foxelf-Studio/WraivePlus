@@ -27,6 +27,7 @@ import moye.wear.wraive.model.MemoryCategory
 import moye.wear.wraive.model.MemoryEntry
 import moye.wear.wraive.model.ModelCapability
 import moye.wear.wraive.model.ModelConfig
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.RequestLog
 import moye.wear.wraive.model.RequestStatus
 import moye.wear.wraive.model.StreamEvent
@@ -115,6 +116,22 @@ class ChatEngine(
         updated
     }
 
+    /** Persist a per-conversation reasoning effort override; null inherits the assistant. */
+    suspend fun setReasoningEffortOverride(
+        conversation: Conversation,
+        effort: ReasoningEffort?
+    ): Conversation = modeWriteLock.withLock {
+        val latest = repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation
+        val updated = latest.copy(
+            quickAsk = if (effort != null) false else latest.quickAsk,
+            reasoningEffortOverride = effort
+        )
+        if (!conversation.temporary) {
+            repository.upsertConversation(updated)
+        }
+        updated
+    }
+
     fun send(
         conversation: Conversation,
         text: String,
@@ -155,25 +172,78 @@ class ChatEngine(
     fun regenerate(conversation: Conversation, fromMessage: ChatMessage? = null): Job {
         jobs[conversation.id]?.cancel()
         val job = scope.launch {
+            val target = if (conversation.temporary) conversation else {
+                repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation
+            }
             val messages = if (conversation.temporary) {
                 _temporaryMessages.value[conversation.id].orEmpty()
             } else {
                 repository.messages(conversation.id)
             }
-            val lastAssistant = fromMessage?.takeIf { it.role == MessageRole.ASSISTANT }
-                ?: messages.lastOrNull { it.role == MessageRole.ASSISTANT }
-                ?: return@launch
-            val retained = messages.filter { it.createdAt < lastAssistant.createdAt }
-            if (conversation.temporary) {
-                _temporaryMessages.value += conversation.id to retained
+            val retained = if (fromMessage?.role == MessageRole.USER) {
+                val kept = messages.filter { it.createdAt <= fromMessage.createdAt }
+                if (conversation.temporary) {
+                    _temporaryMessages.value += conversation.id to kept
+                } else {
+                    repository.deleteMessagesFrom(
+                        conversation.id,
+                        fromMessage.createdAt,
+                        inclusive = false
+                    )
+                }
+                kept
             } else {
-                repository.deleteMessagesFrom(
-                    conversation.id,
-                    lastAssistant.createdAt,
-                    inclusive = true
-                )
+                val lastAssistant = fromMessage?.takeIf { it.role == MessageRole.ASSISTANT }
+                    ?: messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+                if (lastAssistant != null) {
+                    val kept = messages.filter { it.createdAt < lastAssistant.createdAt }
+                    if (conversation.temporary) {
+                        _temporaryMessages.value += conversation.id to kept
+                    } else {
+                        repository.deleteMessagesFrom(
+                            conversation.id,
+                            lastAssistant.createdAt,
+                            inclusive = true
+                        )
+                    }
+                    kept
+                } else if (messages.any { it.role == MessageRole.USER }) {
+                    messages
+                } else {
+                    return@launch
+                }
             }
-            generate(conversation, retained)
+            generate(target, retained)
+        }
+        jobs[conversation.id] = job
+        return job
+    }
+
+    fun editAndResendUserMessage(
+        conversation: Conversation,
+        message: ChatMessage,
+        content: String
+    ): Job {
+        require(message.role == MessageRole.USER)
+        jobs[conversation.id]?.cancel()
+        val job = scope.launch {
+            val target = if (conversation.temporary) conversation else {
+                repository.conversations.value.firstOrNull { it.id == conversation.id } ?: conversation
+            }
+            val edited = message.copy(
+                content = content.trim(), providerContent = null, updatedAt = System.currentTimeMillis()
+            )
+            val retained = if (conversation.temporary) {
+                _temporaryMessages.value[conversation.id].orEmpty()
+                    .filter { it.createdAt <= message.createdAt }
+                    .map { if (it.id == message.id) edited else it }
+                    .also { _temporaryMessages.value += conversation.id to it }
+            } else {
+                repository.deleteMessagesFrom(conversation.id, message.createdAt, inclusive = false)
+                repository.upsertMessage(edited)
+                repository.messages(conversation.id)
+            }
+            generate(target, retained)
         }
         jobs[conversation.id] = job
         return job
@@ -266,7 +336,11 @@ class ChatEngine(
                 originalConversation.reasoningOverride != null -> originalConversation.reasoningOverride
                 else -> configuredAssistant.reasoningEnabled
             }
-            val assistant = configuredAssistant.copy(reasoningEnabled = reasoningEnabled)
+            val reasoningEffort = originalConversation.reasoningEffortOverride ?: configuredAssistant.reasoningEffort
+            val assistant = configuredAssistant.copy(
+                reasoningEnabled = reasoningEnabled,
+                reasoningEffort = reasoningEffort
+            )
             val modelRef = assistant.model ?: error("请先为助手选择模型")
             val provider = repository.providers.value.firstOrNull {
                 it.id == modelRef.providerId && it.enabled
@@ -377,7 +451,7 @@ class ChatEngine(
                                 }
                                 content.append(event.text, now)
                             }
-                            is StreamEvent.ReasoningDelta -> if (!originalConversation.quickAsk && originalConversation.reasoningOverride != false) {
+                            is StreamEvent.ReasoningDelta -> if (reasoningEnabled) {
                                 if (event.text.isNotEmpty() && reasoningStartedAt == 0L) {
                                     reasoningStartedAt = now
                                 }

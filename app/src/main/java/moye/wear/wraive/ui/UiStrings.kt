@@ -649,7 +649,9 @@ private val englishStrings = mapOf(
     "余额查询接入CC Switch的通用模板" to "Added the general CC Switch balance template.",
     "极简按钮“语音输入”录制状态改成显示\"■ 12s\"" to "Minimal voice input buttons now show “■ 12s” while recording.",
     "停止回答按钮改为悬浮按钮" to "The stop button now floats above the chat.",
-    "默认世界书" to "Default world book"
+    "默认世界书" to "Default world book",
+    "编辑上一条" to "Edit last",
+    "跟随助手" to "Follow assistant"
 )
 
 internal fun english(text: String): String {

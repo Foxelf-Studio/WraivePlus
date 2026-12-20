@@ -62,8 +62,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.OutlinedTextField
@@ -130,8 +133,10 @@ import moye.wear.wraive.model.Attachment
 import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.QuickPhrase
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.model.TranscriptionEngine
+import moye.wear.wraive.ui.components.FullScreenEditor
 import moye.wear.wraive.ui.components.MessageBubble
 import moye.wear.wraive.ui.components.MessagePart
 import moye.wear.wraive.ui.components.rememberPreparedChatItems
@@ -139,6 +144,8 @@ import moye.wear.wraive.ui.components.rememberChatRotaryScrollableBehavior
 import moye.wear.wraive.ui.components.WearActionButton
 import moye.wear.wraive.ui.components.WearFisheyeScope
 import moye.wear.wraive.ui.components.WearNoticeDialog
+import moye.wear.wraive.ui.components.WearSelectionDialog
+import moye.wear.wraive.ui.components.WearTextField
 import moye.wear.wraive.ui.components.hapticTap
 import moye.wear.wraive.ui.components.WraiveTimeText
 import moye.wear.wraive.ui.navigation.SwipeBackGuard
@@ -208,7 +215,11 @@ fun ChatScreen(
     materializeAllBodyChunks: Boolean = false,
     initialReasoningEnabled: Boolean = false,
     onReasoningOverrideChange: ((Boolean) -> Unit)? = null,
-    onSendWithReasoning: ((String, List<Attachment>, Boolean) -> Unit)? = null
+    onSendWithReasoning: ((String, List<Attachment>, Boolean) -> Unit)? = null,
+    initialReasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
+    onReasoningEffortChange: ((ReasoningEffort?) -> Unit)? = null,
+    onEditLastUserMessage: ((ChatMessage, String) -> Unit)? = null,
+    onRegenerateLast: (() -> Unit)? = null
 ) {
     val state = listState ?: rememberLazyListState()
     var anchorHandled by remember(conversation.id, scrollAnchor) { mutableStateOf(false) }
@@ -271,6 +282,27 @@ fun ChatScreen(
     var localReasoningOverrideSet by rememberSaveable(conversation.id) {
         mutableStateOf(conversation.reasoningOverride != null)
     }
+    var localReasoningEffortOverride by rememberSaveable(conversation.id) {
+        mutableStateOf(conversation.reasoningEffortOverride)
+    }
+    var showEffortDialog by remember { mutableStateOf(false) }
+    var editingLastUser by remember { mutableStateOf<ChatMessage?>(null) }
+    var editedLastUserText by remember { mutableStateOf("") }
+    var pendingLastUserEdit by remember { mutableStateOf<Pair<ChatMessage, String>?>(null) }
+    val lastUserMessage = messages.lastOrNull { it.role == MessageRole.USER }
+    val showQuickActions = !generating && messages.isNotEmpty() &&
+        (onRegenerateLast != null || (onEditLastUserMessage != null && lastUserMessage != null))
+    val quickActionsOffset = if (showQuickActions) 1 else 0
+    val effectiveEffort = localReasoningEffortOverride ?: initialReasoningEffort
+    val selectEffort: (ReasoningEffort?) -> Unit = { effort ->
+        localReasoningEffortOverride = effort
+        onReasoningEffortChange?.invoke(effort)
+        if (effort != null && !localReasoningEnabled) {
+            localReasoningEnabled = true
+            localReasoningOverrideSet = true
+            onReasoningOverrideChange?.invoke(true)
+        }
+    }
     // A request-mode toggle must not hide reasoning already in the history.
     // A local toggle upgrades legacy quick-ask before persistence emits its copy.
     val effectiveShowReasoning = showReasoning &&
@@ -281,7 +313,7 @@ fun ChatScreen(
     val loadOlderOffset = if (hasOlderMessages) 1 else 0
     val preparingMessage = messages.isNotEmpty() && !renderReady && chatItems.isEmpty()
     val bottomIndex = if (messages.isEmpty()) 2 + loadOlderOffset
-        else chatItems.size + 1 + loadOlderOffset + if (preparingMessage) 1 else 0
+        else chatItems.size + 1 + loadOlderOffset + (if (preparingMessage) 1 else 0) + quickActionsOffset
     var initialPositioned by rememberSaveable(conversation.id) { mutableStateOf(false) }
     val latest = messages.lastOrNull()
     val waiting = generating && latest?.role == MessageRole.ASSISTANT &&
@@ -534,6 +566,68 @@ fun ChatScreen(
                             .padding(bottom = if (!item.bodyHasFooter && !(generating && message.id == lastId)) 8.dp else 0.dp)
                     )
                 }
+                if (showQuickActions) {
+                    item(key = "chat-quick-actions") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                                .testTag("chat-quick-actions"),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onEditLastUserMessage != null && lastUserMessage != null) {
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .then(
+                                            if (MaterialTheme.colorScheme.isLightScheme) {
+                                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .hapticTap()
+                                        .clickable(role = Role.Button) {
+                                            editingLastUser = lastUserMessage
+                                            editedLastUserText = lastUserMessage.content
+                                        }
+                                        .testTag("chat-edit-last-user"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = tr("编辑上一条"),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (onRegenerateLast != null) {
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .then(
+                                            if (MaterialTheme.colorScheme.isLightScheme) {
+                                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .hapticTap()
+                                        .clickable(role = Role.Button, onClick = onRegenerateLast)
+                                        .testTag("chat-regenerate-last"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = tr("重新生成"),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 item(key = "chat-bottom") {
                     Spacer(Modifier.fillMaxWidth().height(if (generating) 2.dp else 8.dp)
                         .testTag(if (preparingMessage) "chat-preparing-bottom" else "chat-bottom"))
@@ -551,7 +645,12 @@ fun ChatScreen(
             },
             onInput = { showInput = true },
             modifier = Modifier.align(Alignment.BottomCenter),
-            onPresenceChange = { bottomActionsPresent = it }
+            onPresenceChange = { bottomActionsPresent = it },
+            effortLabel = if (onReasoningEffortChange != null) reasoningEffortShortLabel(effectiveEffort) else null,
+            onReasoningLongClick = if (onReasoningEffortChange != null) ({
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                showEffortDialog = true
+            }) else null
         )
         if (generating) {
             // Keep the round pair inside the lower chord and the rectangular stop above system UI.
@@ -705,6 +804,65 @@ fun ChatScreen(
                 draft.clear()
                 clearDraftAfterInputExit = false
             }
+        },
+        reasoningEffort = if (onReasoningEffortChange != null) localReasoningEffortOverride else null,
+        defaultReasoningEffort = initialReasoningEffort,
+        onReasoningEffortChange = onReasoningEffortChange?.let { selectEffort }
+    )
+    if (onReasoningEffortChange != null) {
+        ReasoningEffortSelectionDialog(
+            visible = showEffortDialog,
+            selected = localReasoningEffortOverride,
+            defaultEffort = initialReasoningEffort,
+            onDismiss = { showEffortDialog = false },
+            onSelect = selectEffort
+        )
+    }
+    FullScreenEditor(
+        visible = editingLastUser != null,
+        title = "编辑消息",
+        onDismiss = { editingLastUser = null },
+        saveEnabled = editedLastUserText.isNotBlank(),
+        onSave = {
+            editingLastUser?.let { target ->
+                pendingLastUserEdit = target to editedLastUserText
+            }
+            editingLastUser = null
+        },
+        onClosed = {
+            pendingLastUserEdit?.let { (target, text) ->
+                pendingLastUserEdit = null
+                onEditLastUserMessage?.invoke(target, text)
+            }
+        }
+    ) {
+        item { WearTextField(editedLastUserText, { editedLastUserText = it }, "内容", maxLines = 12) }
+    }
+}
+
+@Composable
+private fun ReasoningEffortSelectionDialog(
+    visible: Boolean,
+    selected: ReasoningEffort?,
+    defaultEffort: ReasoningEffort,
+    onDismiss: () -> Unit,
+    onSelect: (ReasoningEffort?) -> Unit
+) {
+    val followAssistantLabel = tr("跟随助手")
+    val defaultEffortLabel = tr(reasoningEffortLabel(defaultEffort))
+    WearSelectionDialog(
+        visible = visible,
+        title = "思考强度",
+        selected = selected,
+        options = listOf<ReasoningEffort?>(null) + ReasoningEffort.entries,
+        onDismiss = onDismiss,
+        onSelect = onSelect,
+        optionLabel = { effort ->
+            if (effort == null) {
+                "$followAssistantLabel · $defaultEffortLabel"
+            } else {
+                reasoningEffortLabel(effort)
+            }
         }
     )
 }
@@ -725,7 +883,10 @@ private fun ChatInputDialog(
     cancelRecording: () -> Unit,
     onDismiss: () -> Unit,
     onSend: (String, List<Attachment>) -> Unit,
-    onClosed: () -> Unit
+    onClosed: () -> Unit,
+    reasoningEffort: ReasoningEffort? = null,
+    defaultReasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
+    onReasoningEffortChange: ((ReasoningEffort?) -> Unit)? = null
 ) {
     val afterClose = androidx.compose.runtime.rememberUpdatedState(onClosed)
     val isVisible = androidx.compose.runtime.rememberUpdatedState(visible)
@@ -738,7 +899,10 @@ private fun ChatInputDialog(
         ChatInputContent(
             visible, autoFocusInput, draft, restoringDraft, quickPhrases, minimalButtons, dismissTip,
             readAttachment, transcriptionConfig, startRecording, stopAndTranscribe,
-            cancelRecording, onDismiss, onSend
+            cancelRecording, onDismiss, onSend,
+            reasoningEffort = reasoningEffort,
+            defaultReasoningEffort = defaultReasoningEffort,
+            onReasoningEffortChange = onReasoningEffortChange
         )
     }
 }
@@ -758,8 +922,12 @@ private fun ChatInputContent(
     stopAndTranscribe: suspend (TranscriptionConfig) -> String,
     cancelRecording: () -> Unit,
     onDismiss: () -> Unit,
-    onSend: (String, List<Attachment>) -> Unit
+    onSend: (String, List<Attachment>) -> Unit,
+    reasoningEffort: ReasoningEffort? = null,
+    defaultReasoningEffort: ReasoningEffort = ReasoningEffort.HIGH,
+    onReasoningEffortChange: ((ReasoningEffort?) -> Unit)? = null
 ) {
+    var showEffortDialogInInput by remember { mutableStateOf(false) }
     // These resources and the swipe guard live exactly as long as the animated
     // Dialog content, not forever while its visible flag is false.
     var attachmentError by remember { mutableStateOf<String?>(null) }
@@ -1109,6 +1277,21 @@ private fun ChatInputContent(
                                         enabled = !inputBusy
                                     )
                                 }
+                                if (onReasoningEffortChange != null) {
+                                    item {
+                                        WearActionButton(
+                                            label = "思考强度",
+                                            secondary = if (reasoningEffort == null) {
+                                                "${tr("跟随助手")} · ${tr(reasoningEffortLabel(defaultReasoningEffort))}"
+                                            } else {
+                                                reasoningEffortLabel(reasoningEffort)
+                                            },
+                                            icon = Icons.Default.Psychology,
+                                            onClick = { showEffortDialogInInput = true },
+                                            enabled = !inputBusy
+                                        )
+                                    }
+                                }
                             }
                             if (draft.attachments.isNotEmpty()) {
                                 item {
@@ -1166,6 +1349,15 @@ private fun ChatInputContent(
         message = notice.value.orEmpty(),
         onDismiss = { voiceError = null }
     )
+    if (onReasoningEffortChange != null) {
+        ReasoningEffortSelectionDialog(
+            visible = showEffortDialogInInput,
+            selected = reasoningEffort,
+            defaultEffort = defaultReasoningEffort,
+            onDismiss = { showEffortDialogInInput = false },
+            onSelect = onReasoningEffortChange
+        )
+    }
 }
 
 @Composable

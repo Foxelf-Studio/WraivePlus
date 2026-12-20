@@ -1,5 +1,6 @@
 package moye.wear.wraive.ui.components
 
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectableGroup
@@ -37,7 +38,9 @@ fun WearSelectionButton(
     selected: Boolean,
     secondary: String? = null,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    marqueeLabel: Boolean = false,
+    marqueeSecondary: Boolean = false
 ) {
     RadioButton(
         selected = selected,
@@ -45,12 +48,24 @@ fun WearSelectionButton(
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).hapticTap(enabled),
         label = {
-            Text(tr(label), style = MaterialTheme.typography.labelMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                tr(label),
+                modifier = if (marqueeLabel) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = if (marqueeLabel) 1 else 2,
+                overflow = if (marqueeLabel) TextOverflow.Clip else TextOverflow.Ellipsis
+            )
         },
         secondaryLabel = secondary?.takeIf(String::isNotBlank)?.let { value ->
-            { Text(tr(value), style = MaterialTheme.typography.bodySmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            {
+                Text(
+                    tr(value),
+                    modifier = if (marqueeSecondary) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (marqueeSecondary) 1 else 2,
+                    overflow = if (marqueeSecondary) TextOverflow.Clip else TextOverflow.Ellipsis
+                )
+            }
         }
     )
 }
@@ -61,11 +76,27 @@ fun <T> WearSelectionField(
     value: T,
     options: List<T>,
     onSelect: (T) -> Unit,
-    optionLabel: (T) -> String = { it.toString() }
+    optionLabel: (T) -> String = { it.toString() },
+    marqueeValue: Boolean = false,
+    marqueeOptions: Boolean = false
 ) {
     var visible by remember { mutableStateOf(false) }
-    WearActionButton(label, { visible = true }, secondary = optionLabel(value))
-    WearSelectionDialog(visible, label, value, options, { visible = false }, onSelect, optionLabel)
+    WearActionButton(
+        label,
+        { visible = true },
+        secondary = optionLabel(value),
+        marqueeSecondary = marqueeValue
+    )
+    WearSelectionDialog(
+        visible,
+        label,
+        value,
+        options,
+        { visible = false },
+        onSelect,
+        optionLabel,
+        marqueeOptions = marqueeOptions
+    )
 }
 
 @Composable
@@ -76,7 +107,8 @@ fun <T> WearSelectionDialog(
     options: List<T>,
     onDismiss: () -> Unit,
     onSelect: (T) -> Unit,
-    optionLabel: (T) -> String = { it.toString() }
+    optionLabel: (T) -> String = { it.toString() },
+    marqueeOptions: Boolean = false
 ) {
     Dialog(visible = visible, onDismissRequest = onDismiss) {
         WearListScreen(title, modifier = Modifier.selectableGroup(), edgeButton = {
@@ -86,10 +118,15 @@ fun <T> WearSelectionDialog(
         }) {
             options.forEachIndexed { index, option ->
                 item(key = "option-$index") {
-                    WearSelectionButton(optionLabel(option), {
-                        onSelect(option)
-                        onDismiss()
-                    }, selected == option)
+                    WearSelectionButton(
+                        optionLabel(option),
+                        {
+                            onSelect(option)
+                            onDismiss()
+                        },
+                        selected == option,
+                        marqueeLabel = marqueeOptions
+                    )
                 }
             }
         }

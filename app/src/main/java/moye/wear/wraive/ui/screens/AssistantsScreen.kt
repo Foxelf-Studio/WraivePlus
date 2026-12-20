@@ -93,6 +93,7 @@ fun AssistantsScreen(
                     label = assistant.name,
                     secondary = model?.displayName ?: "尚未选择模型",
                     icon = Icons.Default.AutoAwesome,
+                    marqueeSecondary = model != null,
                     onClick = { openEditor(assistant) }
                 )
             }
@@ -287,7 +288,9 @@ private fun AssistantEditorDialog(
                         val candidate = readyModels.firstOrNull { it.providerId == ref?.providerId && it.id == ref.modelId }
                         val provider = readyProviders.firstOrNull { it.id == ref?.providerId }
                         candidate?.let { "${it.displayName} · ${provider?.name.orEmpty()}" } ?: "尚未选择模型"
-                    }
+                    },
+                    marqueeValue = model != null,
+                    marqueeOptions = true
                 )
             }
             if (!modelIsReady) {
@@ -383,7 +386,7 @@ private fun AssistantEditorDialog(
                         value = reasoningEffort,
                         options = ReasoningEffort.entries.toList(),
                         onSelect = { reasoningEffort = it },
-                        optionLabel = ::effortLabel
+                        optionLabel = ::reasoningEffortLabel
                     )
                 }
             }
@@ -503,11 +506,20 @@ private fun AssistantEditorDialog(
     )
 }
 
-private fun effortLabel(effort: ReasoningEffort): String = when (effort) {
+internal fun reasoningEffortLabel(effort: ReasoningEffort): String = when (effort) {
     ReasoningEffort.MINIMAL -> "极低 · minimal"
     ReasoningEffort.LOW -> "低 · low"
     ReasoningEffort.MEDIUM -> "中 · medium"
     ReasoningEffort.HIGH -> "高 · high"
     ReasoningEffort.XHIGH -> "超高 · xhigh"
     ReasoningEffort.MAX -> "最高 · max"
+}
+
+internal fun reasoningEffortShortLabel(effort: ReasoningEffort): String = when (effort) {
+    ReasoningEffort.MINIMAL -> "MIN"
+    ReasoningEffort.LOW -> "LOW"
+    ReasoningEffort.MEDIUM -> "MED"
+    ReasoningEffort.HIGH -> "HIGH"
+    ReasoningEffort.XHIGH -> "XH"
+    ReasoningEffort.MAX -> "MAX"
 }

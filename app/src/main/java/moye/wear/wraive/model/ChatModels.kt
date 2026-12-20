@@ -141,7 +141,9 @@ data class Conversation(
     @SerializedName(value = "quickAsk", alternate = ["k"])
     val quickAsk: Boolean = false,
     @SerializedName("reasoningOverride")
-    val reasoningOverride: Boolean? = null
+    val reasoningOverride: Boolean? = null,
+    @SerializedName("reasoningEffortOverride")
+    val reasoningEffortOverride: ReasoningEffort? = null
 )
 
 sealed interface StreamEvent {

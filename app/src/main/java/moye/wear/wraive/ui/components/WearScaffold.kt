@@ -1,5 +1,6 @@
 package moye.wear.wraive.ui.components
 
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -127,6 +128,7 @@ fun WearListScreen(
     modifier: Modifier = Modifier,
     edgeButton: (@Composable BoxScope.() -> Unit)? = null,
     scrollState: TransformingLazyColumnState = rememberTransformingLazyColumnState(),
+    marqueeTitle: Boolean = false,
     content: WearFisheyeScope.() -> Unit
 ) {
     val transformationSpec = rememberTransformationSpec()
@@ -147,11 +149,12 @@ fun WearListScreen(
                     ListHeader(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = tr(title),
+                            modifier = if (marqueeTitle) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = if (marqueeTitle) TextOverflow.Clip else TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -186,7 +189,9 @@ fun WearActionButton(
     secondary: String? = null,
     enabled: Boolean = true,
     primary: Boolean = false,
-    danger: Boolean = false
+    danger: Boolean = false,
+    marqueeLabel: Boolean = false,
+    marqueeSecondary: Boolean = false
 ) {
     val containerColor = when {
         danger -> MaterialTheme.colorScheme.errorContainer
@@ -219,13 +224,23 @@ fun WearActionButton(
             { Icon(image, contentDescription = null, modifier = Modifier.size(24.dp)) }
         },
         label = {
-            Text(tr(label), style = MaterialTheme.typography.labelMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                tr(label),
+                modifier = if (marqueeLabel) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = if (marqueeLabel) 1 else 2,
+                overflow = if (marqueeLabel) TextOverflow.Clip else TextOverflow.Ellipsis
+            )
         },
         secondaryLabel = secondary?.takeIf(String::isNotBlank)?.let { value ->
             {
-                Text(tr(value), style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    tr(value),
+                    modifier = if (marqueeSecondary) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = if (marqueeSecondary) 1 else 2,
+                    overflow = if (marqueeSecondary) TextOverflow.Clip else TextOverflow.Ellipsis
+                )
             }
         }
     )

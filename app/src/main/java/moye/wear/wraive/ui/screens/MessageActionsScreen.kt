@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -61,7 +62,9 @@ fun MessageActionsScreen(
             item {
                 Text(
                     "${message.providerId} · ${message.modelId.orEmpty()}",
-                    color = MaterialTheme.colorScheme.tertiary
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                 )
             }
         }
@@ -97,6 +100,9 @@ fun MessageActionsScreen(
         if (message.role == MessageRole.USER) {
             item {
                 WearActionButton("编辑", { editing = true }, icon = Icons.Default.Edit)
+            }
+            item {
+                WearActionButton("重新生成", onRegenerate, icon = Icons.Default.Refresh)
             }
         }
         item {

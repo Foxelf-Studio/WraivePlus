@@ -22,6 +22,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.wear.compose.foundation.LocalReduceMotion
@@ -32,6 +34,7 @@ import moye.wear.wraive.data.DraftStore
 import moye.wear.wraive.model.ChatMessage
 import moye.wear.wraive.model.Conversation
 import moye.wear.wraive.model.MessageRole
+import moye.wear.wraive.model.ReasoningEffort
 import moye.wear.wraive.model.TranscriptionConfig
 import moye.wear.wraive.ui.theme.WraiveTheme
 import org.junit.Assert.assertEquals
@@ -81,6 +84,88 @@ class ChatBottomActionsTest {
         assertEquals(listOf(true, false), persisted)
         assertEquals(listOf("开启立即发送" to true, "关闭立即发送" to false), sent)
         assertEquals("The mode-aware callback must take precedence", 0, legacySends)
+    }
+
+    @Test
+    @Config(qualifiers = "w192dp-h192dp-round-mdpi")
+    fun reasoningPillSupportsLongPressAndEffortBadgeInsideRound192Bounds() {
+        var toggled = 0
+        var longPressed = 0
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    ChatBottomActions(
+                        visible = true,
+                        reasoningEnabled = true,
+                        onReasoningToggle = { toggled++ },
+                        onInput = {},
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        effortLabel = "MAX",
+                        onReasoningLongClick = { longPressed++ }
+                    )
+                }
+            }
+        }
+        val pill = compose.onNodeWithTag("chat-reasoning-toggle").assertIsOn()
+        pill.performClick()
+        pill.performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertEquals(1, toggled)
+        assertEquals(1, longPressed)
+        val density = compose.activity.resources.displayMetrics.density
+        val bounds = pill.fetchSemanticsNode().boundsInRoot
+        assertEquals(48f * density, bounds.height, 1f)
+    }
+
+    @Test
+    fun quickActionsShowLastUserEditAndRegenerateOnlyWhenIdle() {
+        val generating = mutableStateOf(false)
+        var regenerations = 0
+        val userMessage = ChatMessage(
+            id = "u1",
+            conversationId = "quick-actions",
+            role = MessageRole.USER,
+            content = "你好"
+        )
+        val assistantMessage = ChatMessage(
+            id = "a1",
+            conversationId = "quick-actions",
+            role = MessageRole.ASSISTANT,
+            content = "你好呀"
+        )
+        compose.setContent {
+            WraiveTheme(dynamicColor = false, localeTag = "zh", themeMode = "dark") {
+                AppScaffold {
+                    ChatScreen(
+                        Conversation(id = "quick-actions", assistantId = "assistant"),
+                        listOf(userMessage, assistantMessage),
+                        emptyList(),
+                        generating.value,
+                        true,
+                        false,
+                        autoFocusInput = false,
+                        readAttachment = { emptyList() },
+                        transcriptionConfig = TranscriptionConfig(),
+                        startRecording = {},
+                        stopAndTranscribe = { "" },
+                        cancelRecording = {},
+                        onSend = { _, _ -> },
+                        onStop = {},
+                        onMessageActions = {},
+                        draftStore = DraftStore(compose.activity, Gson()),
+                        initialReasoningEffort = ReasoningEffort.HIGH,
+                        onReasoningEffortChange = {},
+                        onEditLastUserMessage = { _, _ -> },
+                        onRegenerateLast = { regenerations++ }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("chat-edit-last-user").assertIsDisplayed()
+        compose.onNodeWithTag("chat-regenerate-last").assertIsDisplayed().performClick()
+        assertEquals(1, regenerations)
+        compose.runOnIdle { generating.value = true }
+        compose.onNodeWithTag("chat-quick-actions").assertDoesNotExist()
     }
 
     @Test
